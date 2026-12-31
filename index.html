@@ -209,7 +209,7 @@
     window.addEventListener('error', event => reportStartupError(event.error || event.message));
     window.addEventListener('unhandledrejection', event => reportStartupError(event.reason));
     const bootTimer = setTimeout(() => reportStartupError(new Error('Three.js did not finish loading. Check access to cdn.jsdelivr.net, then refresh.')), 12000);
-    import('./game.js').then(() => {
+    import('./game.js?v=dd556773').then(() => {
       clearTimeout(bootTimer);
       document.documentElement.dataset.gameReady = 'true';
     }).catch(error => {
