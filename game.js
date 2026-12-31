@@ -159,6 +159,8 @@ try {
 
 const heroRigs = HEROES.map((h, idx) => {
   const rig = buildSculptedHeroRig(h);
+  rig.gaitPhase = idx * 0.83;
+  rig.followVelocity = new THREE.Vector3();
   rig.heroLight = new THREE.PointLight(h.accent, 3.2, 15, 1.8);
   rig.heroLight.position.set(0, 1.7, 0);
   rig.root.add(rig.heroLight);
@@ -200,6 +202,8 @@ const puzzleNodes = [];
 const enemies = [];
 const projectiles = [];
 const shockwaves = [];
+const hitBursts = [];
+const sparkGeo = new THREE.TetrahedronGeometry(0.075, 0);
 
 function kickCamera(amount = 0.22) { state.shake = Math.min(0.75, state.shake + amount); }
 
@@ -213,6 +217,30 @@ function spawnShockwave(position, color = 0x38d9f5, maxRadius = 22) {
   mesh.scale.setScalar(0.1);
   scene.add(mesh);
   shockwaves.push({ mesh, age: 0, duration: 0.72, maxRadius });
+}
+
+function spawnHitBurst(position, color = 0xfde047) {
+  const group = new THREE.Group();
+  const particles = [];
+  for (let i = 0; i < 9; i++) {
+    const mesh = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+    mesh.position.copy(position);
+    const a = (i / 9) * Math.PI * 2;
+    particles.push({ mesh, velocity: new THREE.Vector3(Math.cos(a) * (2 + Math.random() * 4), 1.5 + Math.random() * 4, Math.sin(a) * (2 + Math.random() * 4)) });
+    group.add(mesh);
+  }
+  scene.add(group); hitBursts.push({ group, particles, life: 0.42 });
+}
+
+function animateRigGait(rig, speed, running, dt) {
+  const stride = THREE.MathUtils.clamp(speed / 8, 0, 1);
+  rig.gaitPhase += dt * (running ? 13.5 : 8.2) * (stride > 0.02 ? 1 : 0);
+  const swing = Math.sin(rig.gaitPhase) * stride * (running ? 0.78 : 0.46);
+  rig.leftLegPivot.rotation.x = swing;
+  rig.rightLegPivot.rotation.x = -swing;
+  rig.leftArmPivot.rotation.x = -swing * 0.72;
+  rig.rightArmPivot.rotation.x = swing * 0.72 - (rig.attackPose || 0);
+  rig.torso.position.y = Math.abs(Math.sin(rig.gaitPhase * 2)) * stride * (running ? 0.055 : 0.025);
 }
 
 const relicPedestal = new THREE.Group();
@@ -432,6 +460,7 @@ function damageEnemy(i, dmg) {
   const e = enemies[i];
   if (!e) return;
   e.hp -= dmg;
+  spawnHitBurst(e.mesh.position.clone().add(new THREE.Vector3(0, e.isBoss ? 2.4 : 1.5, 0)), e.isBoss ? 0xff4164 : 0xfde047);
   if (e.hp <= 0) {
     kickCamera(e.isBoss ? 0.2 : 0.075);
     scene.remove(e.mesh);
@@ -748,7 +777,7 @@ function animate() {
   state.attackAnimTimer = Math.max(0, state.attackAnimTimer - dt);
   state.reloadAnimTimer = Math.max(0, state.reloadAnimTimer - dt);
   const attackPhase = state.attackAnimTimer > 0 ? Math.sin((1 - state.attackAnimTimer / 0.35) * Math.PI) : 0;
-  activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, -attackPhase * 0.78, 14, dt);
+  activeRig.attackPose = attackPhase * 0.78;
   if (activeRig.bowArc) {
     const draw = state.reloadAnimTimer > 0 ? Math.sin((1 - state.reloadAnimTimer / 0.65) * Math.PI) : 0;
     activeRig.bowArc.scale.set(1 + draw * 0.12, 1 + draw * 0.22, 1 + draw * 0.12);
@@ -761,7 +790,7 @@ function animate() {
     camera.lookAt(p.x, p.y + 2.0, p.z);
     if (state.cutsceneTimer <= 0) endCutscene();
   } else if (state.studioMode) {
-    const spd = (keys['ShiftLeft'] ? 28 : 12) * dt;
+    const spd = (keys['ControlLeft'] || keys['ControlRight'] ? 28 : 12) * dt;
     const fwd = new THREE.Vector3(-Math.sin(state.cameraYaw), 0, -Math.cos(state.cameraYaw));
     const right = new THREE.Vector3(Math.cos(state.cameraYaw), 0, -Math.sin(state.cameraYaw));
     if (keys['KeyW']) camera.position.addScaledVector(fwd, spd);
@@ -785,7 +814,7 @@ function animate() {
     const moving = moveVec.lengthSq() > 0.001;
     if (moving) {
       moveVec.normalize();
-      const sprinting = keys['ShiftLeft'] || keys['ShiftRight'];
+      const sprinting = keys['ControlLeft'] || keys['ControlRight'];
       p.addScaledVector(moveVec, hero.speed * (sprinting ? 1.55 : 1) * dt);
       const targetYaw = Math.atan2(moveVec.x, moveVec.z);
       activeRig.root.rotation.y = THREE.MathUtils.damp(activeRig.root.rotation.y, targetYaw, 10, dt);
@@ -793,7 +822,7 @@ function animate() {
 
     if (keys['Space']) {
       if (hero.canFly) {
-        p.y = Math.min(24, p.y + (keys['ShiftLeft'] || keys['ShiftRight'] ? 18 : 12) * dt);
+        p.y = Math.min(24, p.y + (keys['ControlLeft'] || keys['ControlRight'] ? 18 : 12) * dt);
         state.velY = 0;
       } else if (state.grounded) {
         state.velY = 11.5;
@@ -819,15 +848,39 @@ function animate() {
       }
     }
 
+    animateRigGait(activeRig, moving ? hero.speed * ((keys['ControlLeft'] || keys['ControlRight']) ? 1.55 : 1) : 0, keys['ControlLeft'] || keys['ControlRight'], dt);
+
+    const formation = [[-5.3, 2.0], [5.3, 2.0], [-9.2, 8.0], [0, 10.2], [9.2, 8.0]];
+    const leadForward = new THREE.Vector3(Math.sin(state.cameraYaw), 0, Math.cos(state.cameraYaw));
+    const leadRight = new THREE.Vector3(Math.cos(state.cameraYaw), 0, -Math.sin(state.cameraYaw));
+    const partyRunning = keys['ControlLeft'] || keys['ControlRight'];
     heroRigs.forEach((rig, i) => {
       if (i === state.activeHero || !rig.root.visible) return;
       if (rig.mixer) rig.mixer.update(dt);
-      const offsetAng = (i / 6) * Math.PI * 2 + elapsed * 0.25;
-      const tx = p.x + Math.cos(offsetAng) * 5.2;
-      const tz = p.z + Math.sin(offsetAng) * 5.2;
-      rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, tx, 2.5, dt);
-      rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, tz, 2.5, dt);
-      rig.root.lookAt(p.x, rig.root.position.y, p.z);
+      const slot = formation[i < state.activeHero ? i : i - 1];
+      const tx = p.x - leadForward.x * slot[1] + leadRight.x * slot[0];
+      const tz = p.z - leadForward.z * slot[1] + leadRight.z * slot[0];
+      const delta = new THREE.Vector3(tx - rig.root.position.x, 0, tz - rig.root.position.z);
+      const distance = delta.length();
+      const oldPosition = rig.root.position.clone();
+      if (distance > 1.15) {
+        delta.normalize();
+        const topSpeed = HEROES[i].speed * (partyRunning ? 1.5 : 0.86);
+        const desiredSpeed = Math.min(topSpeed, Math.max(0, (distance - 0.85) * 2.2));
+        rig.followVelocity.lerp(delta.multiplyScalar(desiredSpeed), Math.min(1, dt * 4.6));
+      } else {
+        rig.followVelocity.lerp(new THREE.Vector3(), Math.min(1, dt * 5.5));
+      }
+      rig.root.position.addScaledVector(rig.followVelocity, dt);
+      rig.root.position.y = THREE.MathUtils.damp(rig.root.position.y, p.y, 3.2, dt);
+      const travel = rig.root.position.distanceTo(oldPosition) / Math.max(dt, 0.0001);
+      if (travel > 0.16) {
+        const targetYaw = Math.atan2(rig.followVelocity.x, rig.followVelocity.z);
+        rig.root.rotation.y = THREE.MathUtils.damp(rig.root.rotation.y, targetYaw, 7, dt);
+      } else {
+        rig.root.rotation.y = THREE.MathUtils.damp(rig.root.rotation.y, state.cameraYaw, 2.8, dt);
+      }
+      animateRigGait(rig, travel, partyRunning, dt);
     });
 
     const camX = p.x + Math.sin(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
@@ -835,7 +888,7 @@ function animate() {
     const camZ = p.z + Math.cos(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
     camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 1 - Math.exp(-7.5 * dt));
     camera.lookAt(p.x, p.y + 1.8, p.z);
-    const speedBoost = (keys['ShiftLeft'] || keys['ShiftRight'] || (hero.canFly && keys['Space'])) ? 8 : 0;
+    const speedBoost = (keys['ControlLeft'] || keys['ControlRight'] || (hero.canFly && keys['Space'])) ? 8 : 0;
     camera.fov = THREE.MathUtils.damp(camera.fov, state.lensWide ? 78 : 60 + speedBoost, 4.5, dt);
     camera.updateProjectionMatrix();
   }
