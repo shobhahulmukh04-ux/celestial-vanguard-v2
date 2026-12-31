@@ -974,7 +974,7 @@ function animate() {
     world.skyDome.material.uniforms.uTime.value = elapsed;
     const targetStorm = (enemies.length > 3 && !state.runeAscended) ? 0.85 : 0.0;
     world.skyDome.material.uniforms.uStormMix.value = THREE.MathUtils.damp(world.skyDome.material.uniforms.uStormMix.value, targetStorm, 2.2, dt);
-    document.getElementById('weather-val').textContent = targetStorm > 0.4 ? 'ECLIPSE STORM' : (state.runeAscended ? 'GOLDEN DAWN' : 'TWILIGHT');
+    document.getElementById('weather-val').textContent = targetStorm > 0.4 ? 'HEAVY RAIN' : (state.runeAscended ? 'NEON AFTERGLOW' : 'LIGHT RAIN');
   }
 
   world.exitPortalMat.uniforms && (world.exitPortalMat.uniforms.uTime.value = elapsed);
@@ -1001,14 +1001,32 @@ function animate() {
   });
   const emberPositions = world.weatherPoints.geometry.attributes.position;
   const emberArray = emberPositions.array;
-  for (let i = 0; i < world.emberVelocity.length; i++) {
-    const k = i * 3;
-    emberArray[k + 1] += world.emberVelocity[i] * dt;
-    emberArray[k] += Math.sin(elapsed * 0.7 + i * 0.17) * dt * 0.22;
-    emberArray[k + 2] += Math.cos(elapsed * 0.55 + i * 0.11) * dt * 0.12;
-    if (emberArray[k + 1] > 44) emberArray[k + 1] = 0;
+  if (world.weatherType === 'rain') {
+    world.weatherPoints.material.opacity = 0.32 + (enemies.length > 3 ? 0.2 : 0);
+    for (let i = 0; i < world.emberVelocity.length; i++) {
+      const k = i * 6;
+      emberArray[k + 1] -= world.emberVelocity[i] * dt;
+      emberArray[k + 4] -= world.emberVelocity[i] * dt;
+      emberArray[k] += 1.1 * dt; emberArray[k + 3] += 1.1 * dt;
+      emberArray[k + 2] += 0.55 * dt; emberArray[k + 5] += 0.55 * dt;
+      if (emberArray[k + 1] < -0.6) {
+        const x = (Math.random() - 0.5) * 105, y = 32 + Math.random() * 10, z = (Math.random() - 0.5) * 110;
+        emberArray[k] = x; emberArray[k + 1] = y; emberArray[k + 2] = z;
+        emberArray[k + 3] = x - 0.13; emberArray[k + 4] = y - 0.75; emberArray[k + 5] = z + 0.18;
+      }
+    }
+  } else {
+    for (let i = 0; i < world.emberVelocity.length; i++) {
+      const k = i * 3;
+      emberArray[k + 1] += world.emberVelocity[i] * dt;
+      emberArray[k] += Math.sin(elapsed * 0.7 + i * 0.17) * dt * 0.22;
+      emberArray[k + 2] += Math.cos(elapsed * 0.55 + i * 0.11) * dt * 0.12;
+      if (emberArray[k + 1] > 44) emberArray[k + 1] = 0;
+    }
   }
   emberPositions.needsUpdate = true;
+  world.streetPosts?.forEach(({ light, phase }) => { light.intensity = 2.05 + Math.sin(elapsed * 2.1 + phase) * 0.38; });
+  if (world.hovercraft) world.hovercraft.position.y = world.hovercraftBaseY + Math.sin(elapsed * 0.72) * 0.32;
   scene.traverse(obj => {
     if (obj.userData.brazierLight) {
       const pulse = 0.84 + 0.16 * Math.sin(elapsed * 5.2 + obj.userData.phase);
