@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CELESTIAL VANGUARD: Eclipse Convergence</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+           "three": "https://jsdelivr.net",
+      "three/addons/": "https://jsdelivr.net"
+
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- CINEMA LETTERBOX & VOICE SUBTITLE OVERLAY -->
+  <div id="cinema-overlay" class="hidden">
+    <div class="cinema-bar top"></div>
+    <div class="cinema-hud">
+      <span id="cinema-chapter-tag">// SCENE</span>
+      <button id="btn-skip-cutscene" class="glass-btn small">SKIP [ESC]</button>
+    </div>
+    <div class="cinema-subtitle-wrap">
+      <div id="cinema-speaker" class="speaker-name">THUNDRAX</div>
+      <div id="cinema-subtitle" class="subtitle-text">...</div>
+    </div>
+    <div class="cinema-bar bottom"></div>
+  </div>
+
+  <!-- MAIN EDITORIAL TOP BAR -->
+  <header id="top-bar" class="glass-panel">
+    <div class="brand-block">
+      <span class="brand-slash">//</span>
+      <div>
+        <div class="brand-title">CELESTIAL VANGUARD</div>
+        <div class="brand-sub">ECLIPSE CONVERGENCE · AEGIS CITADEL</div>
+      </div>
+    </div>
+
+    <div class="mission-pill">
+      <span id="chapter-badge" class="badge-gold">CH.1</span>
+      <span id="objective-text">Loading Citadel...</span>
+    </div>
+
+    <div class="top-controls">
+      <div class="gpu-switcher" title="Auto-detected GPU preset">
+        <button data-quality="ULTRA" class="q-btn">ULTRA</button>
+        <button data-quality="HIGH" class="q-btn active">HIGH</button>
+        <button data-quality="FAST" class="q-btn">FAST</button>
+      </div>
+      <button id="btn-studio" class="glass-btn" title="Photo Studio Mode [U]">STUDIO [U]</button>
+      <button id="btn-respawn" class="glass-btn warn" title="Safe Arena Reset [R]">I'M STUCK [R]</button>
+      <button id="btn-menu" class="glass-btn">MENU</button>
+    </div>
+  </header>
+
+  <!-- LIVE TACTICAL HUD -->
+  <div id="hud-layer">
+    <div class="hud-left">
+      <div class="vitals-card glass-panel">
+        <div class="vital-header">
+          <span id="hero-name-hud">IGNIS-MK7</span>
+          <span id="hero-form-badge" class="form-tag">VANGUARD</span>
+        </div>
+        <div class="bar-label"><span>ARMOR INTEGRITY</span><span id="hp-val">100%</span></div>
+        <div class="bar-track"><div id="hp-fill" class="bar-fill hp"></div></div>
+        <div class="bar-label"><span>ASTRAL SURGE [E]</span><span id="ult-val">100%</span></div>
+        <div class="bar-track"><div id="ult-fill" class="bar-fill ult"></div></div>
+        <div class="stats-row">
+          <span>SHARDS: <strong id="shards-val">0</strong></span>
+          <span>RELICS: <strong id="relics-val">0/6</strong></span>
+          <span>WEATHER: <strong id="weather-val">TWILIGHT</strong></span>
+        </div>
+      </div>
+
+      <div class="radar-wrap glass-panel">
+        <canvas id="radar-canvas" width="148" height="148"></canvas>
+        <div class="radar-label">CITADEL RADAR · DRAG MOUSE TO ORBIT</div>
+      </div>
+    </div>
+
+    <div id="interact-prompt" class="glass-panel hidden">PRESS <strong>[F]</strong> TO INTERACT</div>
+    <div id="banner-toast" class="hidden"></div>
+
+    <div class="hud-bottom">
+      <div id="hero-dock" class="hero-dock glass-panel">
+        <button class="hero-slot active" data-hero="0"><span class="key-cap">1</span><span class="h-name">IGNIS</span></button>
+        <button class="hero-slot" data-hero="1"><span class="key-cap">2</span><span class="h-name">THUNDRAX</span></button>
+        <button class="hero-slot" data-hero="2"><span class="key-cap">3</span><span class="h-name">BASTION</span></button>
+        <button class="hero-slot" data-hero="3"><span class="key-cap">4</span><span class="h-name">KRONO</span></button>
+        <button class="hero-slot" data-hero="4"><span class="key-cap">5</span><span class="h-name">NYX</span></button>
+        <button class="hero-slot" data-hero="5"><span class="key-cap">6</span><span class="h-name">KESTREL</span></button>
+      </div>
+
+      <div class="ability-bar glass-panel">
+        <div class="ab-chip"><kbd>WASD</kbd> MOVE</div>
+        <div class="ab-chip"><kbd>SPACE</kbd> FLY / JUMP</div>
+        <div class="ab-chip"><kbd>LMB</kbd> PRIMARY</div>
+        <div class="ab-chip"><kbd>RMB</kbd> SIGNATURE</div>
+        <div class="ab-chip"><kbd>E</kbd> ULTIMATE</div>
+        <div class="ab-chip"><kbd>G</kbd> TEAM-UP</div>
+        <div class="ab-chip"><kbd>F</kbd> RELIC / USE</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHOTO STUDIO HUD (U KEY) -->
+  <div id="studio-hud" class="glass-panel hidden">
+    <div class="studio-top">
+      <span><strong>// CELESTIAL STUDIO</strong> · FREE-CAM ACTIVE</span>
+      <div class="studio-actions">
+        <button id="btn-exp-down" class="glass-btn small">- EXP</button>
+        <button id="btn-exp-up" class="glass-btn small">+ EXP</button>
+        <button id="btn-lens" class="glass-btn small">B LENS</button>
+        <button id="btn-hide-hud" class="glass-btn small">H HIDE</button>
+        <button id="btn-save-png" class="glass-btn gold small">SAVE PNG</button>
+        <button id="btn-exit-studio" class="glass-btn warn small">EXIT [U]</button>
+      </div>
+    </div>
+    <div class="studio-keys">WASD MOVE · Q/E HEIGHT · SHIFT FAST · DRAG LOOK · SCROLL ZOOM</div>
+  </div>
+
+  <!-- MAIN COMMAND MODAL (CHAPTERS / ARMORY / SAVE) -->
+  <div id="menu-modal" class="modal-backdrop">
+    <div class="modal-card glass-panel">
+      <div class="modal-header">
+        <div>
+          <div class="brand-slash">// ASTRA 6.3 EDITION</div>
+          <h1>CELESTIAL VANGUARD: <span>ECLIPSE CONVERGENCE</span></h1>
+        </div>
+        <button id="btn-close-menu" class="glass-btn">RESUME</button>
+      </div>
+
+      <div class="tab-row">
+        <button class="tab-btn active" data-tab="campaign">6-CHAPTER SAGA</button>
+        <button class="tab-btn" data-tab="armory">ARMORY & WARP FX</button>
+        <button class="tab-btn" data-tab="save">TAMPER-PROOF SAVE</button>
+      </div>
+
+      <div id="tab-campaign" class="tab-pane active">
+        <div id="chapter-grid" class="chapter-grid"></div>
+        <div class="mode-actions">
+          <button id="btn-play-chapter" class="glass-btn gold large">LAUNCH SELECTED CHAPTER</button>
+          <button id="btn-endless" class="glass-btn large">ENDLESS CITADEL SIEGE</button>
+        </div>
+      </div>
+
+      <div id="tab-armory" class="tab-pane">
+        <div class="armory-grid">
+          <div class="armory-box">
+            <h3>HERO UPGRADES (SHARDS: <span id="armory-shards">0</span>)</h3>
+            <button id="upg-power" class="glass-btn full">UPGRADE WEAPON OUTPUT (+25%) — 50 CS</button>
+            <button id="upg-armor" class="glass-btn full">UPGRADE NANO-ARMOR (+25 HP) — 50 CS</button>
+            <button id="upg-surge" class="glass-btn full">UPGRADE ASTRAL SURGE RATE — 50 CS</button>
+          </div>
+          <div class="armory-box">
+            <h3>SELECTABLE TELEPORT / WARP FX STYLE</h3>
+            <select id="warp-style-select" class="glass-select">
+              <option value="SIGNATURE">HERO SIGNATURE (DEFAULT)</option>
+              <option value="STAR_CONDUIT">PRISM STAR-CONDUIT BEAM</option>
+              <option value="NANO_SWARM">QUANTUM NANO-ASSEMBLY</option>
+              <option value="SPARK_PORTAL">GOLDEN SPARK-PORTAL</option>
+              <option value="SHADOW_BLINK">VIOLET ECLIPSE BLINK</option>
+            </select>
+            <p class="hint-text">Camera Orbit: Drag Left/Right Mouse · Zoom: Mouse Wheel · Switch Heroes: Keys 1–6</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-save" class="tab-pane">
+        <p class="hint-text">Protected by SHA-256 Integrity Checksum & Rotating XOR Memory Guard.</p>
+        <textarea id="save-code-box" rows="3" placeholder="Exported save token appears here..."></textarea>
+        <div class="mode-actions">
+          <button id="btn-export-save" class="glass-btn">EXPORT SAVE CODE</button>
+          <button id="btn-import-save" class="glass-btn gold">IMPORT SAVE CODE</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECURITY LOCKOUT OVERLAY -->
+  <div id="tamper-screen" class="modal-backdrop hidden">
+    <div class="modal-card glass-panel warn-border">
+      <h2>// INTEGRITY GUARD TRIGGERED</h2>
+      <p>Memory or save checksum mismatch detected. Press Ctrl+Shift+Alt+0 to perform a clean reset.</p>
+    </div>
+  </div>
+
+  <script type="module" src="./game.js"></script>
+</body>
+</html>
