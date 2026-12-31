@@ -49,6 +49,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #060913; f
   display: flex; align-items: center; justify-content: space-between;
   padding: 0 16px; z-index: 20;
 }
+#top-bar.glass-panel { background: linear-gradient(180deg, rgba(4, 9, 17, 0.68), rgba(4, 9, 17, 0.1)); border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .brand-block { display: flex; align-items: center; gap: 10px; }
 .brand-slash { color: var(--gold); font-weight: 900; font-size: 18px; letter-spacing: 2px; text-shadow: 0 0 12px rgba(255, 115, 64, 0.8); }
 .brand-title { font-size: 14px; font-weight: 900; font-style: italic; letter-spacing: 0.16em; text-shadow: 0 1px 12px rgba(51, 227, 219, 0.2); }
@@ -80,6 +81,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #060913; f
 .stats-row strong { color: var(--text-main); }
 
 .radar-wrap { padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.radar-wrap { position: fixed; top: auto; right: auto; bottom: 16px; left: 16px; width: 174px; padding: 8px; border-radius: 50%; background: rgba(6, 14, 23, 0.62); border-color: rgba(56, 239, 220, 0.42); }
 #radar-canvas { border-radius: 50%; border: 1px solid var(--border-gold); background: radial-gradient(circle, rgba(16,28,48,0.9), rgba(6,10,20,0.95)); }
 .radar-label { font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em; }
 
