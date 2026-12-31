@@ -1,5 +1,44 @@
 import * as THREE from 'three';
 
+export const CinematicGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uResolution: { value: new THREE.Vector2(1, 1) }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform vec2 uResolution;
+    varying vec2 vUv;
+    float grainHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 centered = vUv - 0.5;
+      float edge = dot(centered, centered);
+      vec2 fringe = centered * edge * (1.0 / min(uResolution.x, uResolution.y)) * 3.0;
+      vec3 color;
+      color.r = texture2D(tDiffuse, vUv + fringe).r;
+      color.g = texture2D(tDiffuse, vUv).g;
+      color.b = texture2D(tDiffuse, vUv - fringe).b;
+      float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+      color = mix(color, color * vec3(0.82, 0.93, 1.12), (1.0 - smoothstep(0.18, 0.72, luma)) * 0.24);
+      color += vec3(1.0, 0.68, 0.32) * smoothstep(0.55, 1.0, luma) * 0.035;
+      float vignette = 1.0 - smoothstep(0.22, 0.92, edge * 1.55);
+      color *= 0.78 + vignette * 0.22;
+      float grain = grainHash(gl_FragCoord.xy + uTime * 60.0) - 0.5;
+      color += grain * 0.012;
+      gl_FragColor = vec4(color, 1.0);
+    }
+  `
+};
+
 export function createTwilightSkyDome() {
   const geo = new THREE.SphereGeometry(480, 64, 40);
   const mat = new THREE.ShaderMaterial({
