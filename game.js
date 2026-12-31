@@ -178,6 +178,18 @@ try {
   composer.addPass(new OutputPass());
 } catch { composer = null; }
 
+const contactShadowTexture = (() => {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createRadialGradient(128, 128, 14, 128, 128, 126);
+  gradient.addColorStop(0, 'rgba(0,0,0,0.7)');
+  gradient.addColorStop(0.4, 'rgba(0,0,0,0.42)');
+  gradient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gradient; ctx.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(canvas);
+})();
+const contactShadowGeometry = new THREE.PlaneGeometry(1, 1);
+
 const heroRigs = HEROES.map((h, idx) => {
   const rig = buildSculptedHeroRig(h);
   rig.gaitPhase = idx * 0.83;
@@ -234,18 +246,6 @@ const projectiles = [];
 const hitBursts = [];
 const sparkGeometry = new THREE.TetrahedronGeometry(0.075, 0);
 const shockwaves = [];
-
-const contactShadowTexture = (() => {
-  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  const gradient = ctx.createRadialGradient(128, 128, 14, 128, 128, 126);
-  gradient.addColorStop(0, 'rgba(0,0,0,0.7)');
-  gradient.addColorStop(0.4, 'rgba(0,0,0,0.42)');
-  gradient.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = gradient; ctx.fillRect(0, 0, 256, 256);
-  return new THREE.CanvasTexture(canvas);
-})();
-const contactShadowGeometry = new THREE.PlaneGeometry(1, 1);
 
 function createContactShadow(width = 2.4, depth = 1.65) {
   const shadow = new THREE.Mesh(contactShadowGeometry, new THREE.MeshBasicMaterial({ map: contactShadowTexture, transparent: true, opacity: 0.72, depthWrite: false, toneMapped: false }));
