@@ -1,0 +1,803 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { sfx } from './audio.js';
+import { buildSculptedCitadel, buildSculptedHeroRig } from './world.js';
+
+const HEROES = [
+  { id: 'IGNIS', name: 'IGNIS-MK7', supName: 'IGNIS-OMEGA', primary: 0xb91c1c, accent: 0xf59e0b, speed: 15, canFly: true },
+  { id: 'THUNDRAX', name: 'THUNDRAX', supName: 'RUNE-KING THUNDRAX', primary: 0x1e3a8a, accent: 0x38d9f5, speed: 14, canFly: true },
+  { id: 'BASTION', name: 'BASTION-ZERO', supName: 'AEGIS-PRIME', primary: 0x1d4ed8, accent: 0x60a5fa, speed: 13.5, canFly: false },
+  { id: 'KRONO', name: 'KRONO-TITAN', supName: 'WORLDBREAKER KRONO', primary: 0x15803d, accent: 0x4ade80, speed: 12.5, canFly: false },
+  { id: 'NYX', name: 'NYX-SHADOW', supName: 'ECLIPSE NYX', primary: 0x3b0764, accent: 0xc084fc, speed: 16.5, canFly: false },
+  { id: 'KESTREL', name: 'KESTREL-9', supName: 'STARFALL KESTREL-9', primary: 0x312e81, accent: 0x818cf8, speed: 15, canFly: false }
+];
+
+const CHAPTERS = [
+  {
+    num: 1,
+    title: 'CH.1 · THE CITADEL CONVERGENCE',
+    relicName: 'SOLAR PRISM CORE',
+    puzzleGoal: 'Align 3 Sun-Mirrors [F], then seize the SOLAR PRISM CORE',
+    introScene: {
+      tag: '// CHAPTER 1 · AEGIS CITADEL',
+      speaker: 'IGNIS-MK7',
+      pitch: 1.0,
+      line: 'All six Vanguard heroes have united at Aegis Citadel—repel Warlord Gorath! Wait... Sylvan-Vex just vanished in a dark rift!'
+    }
+  },
+  {
+    num: 2,
+    title: 'CH.2 · THE WHISPERING ASTRAL POOL',
+    relicName: 'STORM MAGNET COIL',
+    puzzleGoal: 'Shatter 3 Storm Pylons, then claim the STORM MAGNET COIL',
+    introScene: {
+      tag: '// CHAPTER 2 · THE WHISPERING ASTRAL POOL',
+      speaker: 'THUNDRAX',
+      pitch: 0.85,
+      line: 'The silver waters of The Whispering Astral Pool show the truth... Warlord Gorath slew my brother Sylvan-Vex in the shadows. I swear vengeance!'
+    }
+  },
+  {
+    num: 3,
+    title: 'CH.3 · THE UNBREAKABLE BASTION',
+    relicName: 'AEGIS REFLECTOR LENS',
+    puzzleGoal: 'Activate 3 Shield Switches, then claim the AEGIS REFLECTOR LENS',
+    introScene: {
+      tag: '// CHAPTER 3 · CITADEL BRIDGE',
+      speaker: 'BASTION-ZERO',
+      pitch: 0.95,
+      line: 'Gorath’s siege walkers are breaching the bridge—hold the line and charge the Aegis Reflector Lens!'
+    }
+  },
+  {
+    num: 4,
+    title: 'CH.4 · THE GAMMA LABYRINTH',
+    relicName: 'GAMMA CORE KEY',
+    puzzleGoal: 'Break 3 Obsidian Monoliths, then claim the GAMMA CORE KEY',
+    introScene: {
+      tag: '// CHAPTER 4 · SUBTERRANEAN VAULT',
+      speaker: 'KRONO-TITAN',
+      pitch: 0.72,
+      line: 'Focus the gamma surge! Shatter the obsidian seals and unlock the Gamma Core Key!'
+    }
+  },
+  {
+    num: 5,
+    title: 'CH.5 · SHADOWS OF THE RIFT',
+    relicName: 'ASTRAL GAUNTLET SHARD',
+    puzzleGoal: 'Disable 3 Rift Nodes, defeat Gorath, and take the ASTRAL GAUNTLET SHARD',
+    introScene: {
+      tag: '// CHAPTER 5 · GORATH FLAGSHIP',
+      speaker: 'NYX-SHADOW',
+      pitch: 1.15,
+      line: 'Kestrel and I have breached the flagship! Disable the temporal nodes before Past-Malvex tears open the rift!'
+    }
+  },
+  {
+    num: 6,
+    title: 'CH.6 · THE ECLIPSE THRONE',
+    relicName: 'OMEGA CROWN CORE',
+    puzzleGoal: 'Complete Thundrax’s 3-Trial Rune Ascension -> Empower Legion -> Defeat Past-Malvex & Lord Vectra!',
+    introScene: {
+      tag: '// CHAPTER 6 · DESPERATE LAST STAND',
+      speaker: 'ASTRAL-WARDEN ZED',
+      pitch: 0.92,
+      line: 'Past-Malvex’s dreadnought horde is overwhelming us while Thundrax seeks the Codex of Elder Runes! Opening thirty golden portals—hold until he arrives!'
+    }
+  }
+];
+
+const Security = {
+  xorKey: (Math.random() * 65535) | 1,
+  _shardsEnc: 0,
+  tampered: false,
+  getShards() { return (this._shardsEnc ^ this.xorKey) >>> 0; },
+  setShards(v) {
+    if (!Number.isFinite(v) || v < 0 || v > 999999) { this.triggerTamper(); return; }
+    this._shardsEnc = ((v | 0) ^ this.xorKey) >>> 0;
+  },
+  triggerTamper() {
+    this.tampered = true;
+    document.getElementById('tamper-screen')?.classList.remove('hidden');
+  },
+  async hash(str) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('CV_SALT_2026_' + str));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+};
+Object.defineProperty(window, 'coins', { get() { Security.triggerTamper(); return 0; }, set() { Security.triggerTamper(); } });
+
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+let qualityMode = 'HIGH';
+try {
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpuName = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '';
+  if (/NVIDIA|RTX|GTX|Radeon RX/i.test(gpuName)) qualityMode = 'ULTRA';
+} catch {}
+
+function applyQuality(mode) {
+  qualityMode = mode;
+  document.querySelectorAll('.q-btn').forEach(b => b.classList.toggle('active', b.dataset.quality === mode));
+  if (mode === 'ULTRA') {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    world.sunLight.shadow.mapSize.set(2048, 2048);
+  } else if (mode === 'HIGH') {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    world.sunLight.shadow.mapSize.set(1024, 1024);
+  } else {
+    renderer.setPixelRatio(1);
+    world.sunLight.shadow.mapSize.set(512, 512);
+  }
+  if (world.sunLight.shadow.map) { world.sunLight.shadow.map.dispose(); world.sunLight.shadow.map = null; }
+}
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0b1122, 0.0085);
+
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 600);
+const world = buildSculptedCitadel(scene, renderer);
+applyQuality(qualityMode);
+
+let composer = null;
+let bloomPass = null;
+try {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.48, 0.65, 0.84);
+  composer.addPass(bloomPass);
+} catch { composer = null; }
+
+const heroRigs = HEROES.map((h, idx) => {
+  const rig = buildSculptedHeroRig(h);
+  rig.root.position.set((idx - 2.5) * 2.4, 0, 14);
+  scene.add(rig.root);
+  return rig;
+});
+
+const state = {
+  chapterIdx: 0,
+  endlessMode: false,
+  activeHero: 0,
+  hp: 100,
+  maxHp: 100,
+  ult: 100,
+  powerMult: 1.0,
+  warpStyle: 'SIGNATURE',
+  relicsCollected: [false, false, false, false, false, false],
+  chapterRelicTaken: false,
+  runeAscended: false,
+  valharaTrialStep: 0,
+  cutsceneActive: false,
+  cutsceneTimer: 0,
+  studioMode: false,
+  hudHidden: false,
+  lensWide: false,
+  beamTimer: 0,
+  reloadAnimTimer: 0,
+  attackAnimTimer: 0,
+  cameraYaw: 0,
+  cameraPitch: 0.32,
+  cameraDist: 10.5,
+  velY: 0,
+  grounded: true
+};
+
+const puzzleNodes = [];
+const enemies = [];
+const projectiles = [];
+
+const relicPedestal = new THREE.Group();
+relicPedestal.position.set(0, 0, -26);
+const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 1.1, 20), new THREE.MeshPhysicalMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.2 }));
+pedBase.position.y = 0.55;
+const relicOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 1), new THREE.MeshBasicMaterial({ color: 0xf5c451 }));
+relicOrb.position.y = 2.1;
+relicPedestal.add(pedBase, relicOrb);
+scene.add(relicPedestal);
+
+function spawnWave(count, isBoss = false) {
+  for (let i = 0; i < count; i++) {
+    const isBossUnit = isBoss && i === 0;
+    const scale = isBossUnit ? 2.3 : 1.0;
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.45 * scale, 0.85 * scale, 8, 14),
+      new THREE.MeshPhysicalMaterial({
+        color: isBossUnit ? 0x14532d : 0x4c1d95,
+        emissive: isBossUnit ? 0xef4444 : 0x7e22ce,
+        emissiveIntensity: 0.45,
+        metalness: 0.85,
+        roughness: 0.22
+      })
+    );
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 24 + Math.random() * 22;
+    body.position.set(Math.cos(ang) * dist, 1.2 * scale, Math.sin(ang) * dist - 10);
+    body.castShadow = true;
+    scene.add(body);
+    enemies.push({ mesh: body, hp: isBossUnit ? 320 : 55, maxHp: isBossUnit ? 320 : 55, isBoss: isBossUnit, speed: isBossUnit ? 5.2 : 6.4 });
+  }
+}
+
+function setupChapter(idx, endless = false) {
+  state.chapterIdx = idx;
+  state.endlessMode = endless;
+  state.chapterRelicTaken = false;
+  state.valharaTrialStep = 0;
+  relicOrb.visible = true;
+
+  puzzleNodes.forEach(n => scene.remove(n.mesh));
+  puzzleNodes.length = 0;
+  enemies.forEach(e => scene.remove(e.mesh));
+  enemies.length = 0;
+
+  const p = heroRigs[state.activeHero].root;
+  p.position.set(0, 0, 22);
+  state.velY = 0;
+
+  const coords = [[-16, -6], [16, -6], [0, -16]];
+  coords.forEach(([x, z], i) => {
+    const m = new THREE.Mesh(
+      new THREE.TorusKnotGeometry(0.75, 0.22, 48, 12),
+      new THREE.MeshPhysicalMaterial({ color: 0x38d9f5, emissive: 0x0284c7, emissiveIntensity: 0.6, metalness: 0.8, roughness: 0.2 })
+    );
+    m.position.set(x, 1.8, z);
+    scene.add(m);
+    puzzleNodes.push({ mesh: m, solved: false, idx: i });
+  });
+
+  world.portalLegionGroup.visible = (idx === 5);
+  if (idx === 5 && !state.runeAscended) {
+    if (state.activeHero === 1) switchHero(0);
+    heroRigs[1].root.visible = false;
+    spawnWave(9, true);
+  } else {
+    heroRigs[1].root.visible = true;
+    spawnWave(endless ? 10 : 5 + idx, idx === 4 || idx === 5);
+  }
+
+  const ch = CHAPTERS[idx];
+  document.getElementById('chapter-badge').textContent = endless ? 'ENDLESS' : `CH.${ch.num}`;
+  document.getElementById('objective-text').textContent = endless
+    ? 'ENDLESS CITADEL SIEGE · Survive infinite waves!'
+    : ch.puzzleGoal;
+
+  if (!endless && ch.introScene) {
+    triggerCutscene(ch.introScene.tag, ch.introScene.speaker, ch.introScene.line, ch.introScene.pitch, 7.5);
+  }
+  updateHUD();
+}
+
+function triggerCutscene(tag, speaker, line, pitch = 1.0, duration = 7.5) {
+  state.cutsceneActive = true;
+  state.cutsceneTimer = duration;
+  document.getElementById('cinema-chapter-tag').textContent = tag;
+  document.getElementById('cinema-speaker').textContent = speaker;
+  document.getElementById('cinema-subtitle').textContent = line;
+  document.getElementById('cinema-overlay').classList.remove('hidden');
+  sfx.speak(line, pitch);
+}
+
+function endCutscene() {
+  state.cutsceneActive = false;
+  document.getElementById('cinema-overlay').classList.add('hidden');
+  sfx.stopSpeech();
+}
+
+function triggerThundraxRuneAscension() {
+  state.runeAscended = true;
+  heroRigs[1].root.visible = true;
+  switchHero(1);
+  const tPos = heroRigs[1].root.position;
+  world.starBeam.position.set(tPos.x, 60, tPos.z);
+  state.beamTimer = 2.6;
+  sfx.playUltimate();
+
+  heroRigs.forEach(rig => {
+    rig.runeHalo.visible = true;
+    rig.trimMat.color.setHex(0xfde047);
+    rig.trimMat.emissive.setHex(0xf59e0b);
+    rig.trimMat.emissiveIntensity = 0.85;
+  });
+
+  triggerCutscene(
+    '// SOVEREIGN RUNE-KING THUNDRAX ARRIVES',
+    'SOVEREIGN RUNE-KING THUNDRAX',
+    'Vanguard Legion—rise with the power of the Elder Runes! Past-Malvex and Lord Vectra, your harvest ends tonight!',
+    0.82,
+    9.0
+  );
+  showToast('ALL 6 HEROES & PORTAL LEGION EMPOWERED BY ELDER RUNES!');
+  updateHUD();
+}
+
+function showToast(msg) {
+  const el = document.getElementById('banner-toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+function switchHero(idx) {
+  if (idx === 1 && state.chapterIdx === 5 && !state.runeAscended) {
+    showToast('THUNDRAX IS COMPLETING THE 3 ELDER RUNE TRIALS — SOLVE THE 3 NODES TO SUMMON HIM!');
+    return;
+  }
+  const prevPos = heroRigs[state.activeHero].root.position.clone();
+  state.activeHero = idx;
+  heroRigs[idx].root.position.copy(prevPos);
+  document.querySelectorAll('.hero-slot').forEach((b, i) => b.classList.toggle('active', i === idx));
+
+  if (idx === 1 || state.warpStyle === 'STAR_CONDUIT') {
+    world.starBeam.position.set(prevPos.x, 60, prevPos.z);
+    state.beamTimer = 1.1;
+    sfx.playThunder();
+  } else {
+    sfx.playPortal();
+  }
+  updateHUD();
+}
+
+function firePrimaryAttack() {
+  if (state.cutsceneActive || state.studioMode) return;
+  const rig = heroRigs[state.activeHero];
+  const hero = HEROES[state.activeHero];
+  state.attackAnimTimer = 0.35;
+  if (hero.id === 'KESTREL') {
+    state.reloadAnimTimer = 0.65;
+    sfx.playBowShot();
+  } else if (hero.id === 'THUNDRAX') {
+    sfx.playThunder();
+  } else if (hero.id === 'BASTION') {
+    sfx.playShieldBounce();
+  } else {
+    sfx.playLaser();
+  }
+
+  const forward = new THREE.Vector3(-Math.sin(state.cameraYaw), 0, -Math.cos(state.cameraYaw)).normalize();
+  const bolt = new THREE.Mesh(
+    new THREE.SphereGeometry(hero.id === 'KESTREL' ? 0.16 : 0.28, 10, 10),
+    new THREE.MeshBasicMaterial({ color: state.runeAscended ? 0xfde047 : hero.accent })
+  );
+  bolt.position.copy(rig.root.position).add(new THREE.Vector3(0, 1.5, 0)).addScaledVector(forward, 1.1);
+  scene.add(bolt);
+  projectiles.push({ mesh: bolt, vel: forward.multiplyScalar(42), dmg: 32 * state.powerMult * (state.runeAscended ? 1.6 : 1.0), life: 1.4 });
+}
+
+function triggerUltimate() {
+  if (state.ult < 100 || state.cutsceneActive) return;
+  state.ult = 0;
+  sfx.playUltimate();
+  const p = heroRigs[state.activeHero].root.position;
+  world.starBeam.position.set(p.x, 60, p.z);
+  state.beamTimer = 1.4;
+  showToast(`${HEROES[state.activeHero].supName} · ASTRAL SURGE UNLEASHED!`);
+
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    if (enemies[i].mesh.position.distanceTo(p) < 22) {
+      damageEnemy(i, 160 * state.powerMult);
+    }
+  }
+  updateHUD();
+}
+
+function damageEnemy(i, dmg) {
+  const e = enemies[i];
+  if (!e) return;
+  e.hp -= dmg;
+  if (e.hp <= 0) {
+    scene.remove(e.mesh);
+    enemies.splice(i, 1);
+    Security.setShards(Security.getShards() + (e.isBoss ? 120 : 25));
+    state.ult = Math.min(100, state.ult + 18);
+    if (enemies.length === 0 && state.endlessMode) {
+      showToast('WAVE CLEARED! NEXT WAVE INCOMING...');
+      spawnWave(8, true);
+    }
+    updateHUD();
+  }
+}
+
+function handleInteract() {
+  const p = heroRigs[state.activeHero].root.position;
+  for (const node of puzzleNodes) {
+    if (!node.solved && node.mesh.position.distanceTo(p) < 4.5) {
+      node.solved = true;
+      node.mesh.material.color.setHex(0xfde047);
+      node.mesh.material.emissive.setHex(0xf59e0b);
+      sfx.playRelicPickup();
+      const solvedCount = puzzleNodes.filter(n => n.solved).length;
+      showToast(`SHRINE NODE ${solvedCount}/3 ACTIVATED!`);
+      if (solvedCount === 3 && state.chapterIdx === 5 && !state.runeAscended) {
+        triggerThundraxRuneAscension();
+      }
+      return;
+    }
+  }
+
+  if (!state.chapterRelicTaken && relicPedestal.position.distanceTo(p) < 4.5) {
+    const allSolved = puzzleNodes.every(n => n.solved);
+    if (!allSolved) {
+      showToast('SOLVE ALL 3 SHRINE NODES FIRST TO UNSEAL THE RELIC!');
+      return;
+    }
+    state.chapterRelicTaken = true;
+    state.relicsCollected[state.chapterIdx] = true;
+    relicOrb.visible = false;
+    sfx.playRelicPickup();
+    showToast(`RELIC ACQUIRED: ${CHAPTERS[state.chapterIdx].relicName}! HEAD TO THE EXIT PORTAL!`);
+    updateHUD();
+    return;
+  }
+
+  if (p.distanceTo(new THREE.Vector3(0, 0, -56)) < 6.5) {
+    if (!state.chapterRelicTaken && !state.endlessMode) {
+      showToast('LOCKED — COLLECT CHAPTER RELIC FIRST!');
+      return;
+    }
+    if (state.chapterIdx < 5) {
+      setupChapter(state.chapterIdx + 1, false);
+      showToast(`ADVANCED TO ${CHAPTERS[state.chapterIdx].title}`);
+    } else {
+      triggerCutscene(
+        '// THE ECLIPSE CONVERGENCE · VICTORY',
+        'LORD VECTRA (DEFEATED)',
+        'Impossible! My timeline feast-gate is shattered by the six Rune-Empowered Vanguard heroes! Earth is saved!',
+        0.75,
+        8.5
+      );
+      showToast('CAMPAIGN COMPLETE! ENDLESS CITADEL SIEGE UNLOCKED!');
+    }
+  }
+}
+
+function updateHUD() {
+  const h = HEROES[state.activeHero];
+  document.getElementById('hero-name-hud').textContent = state.runeAscended ? h.supName : h.name;
+  document.getElementById('hero-form-badge').textContent = state.runeAscended ? 'ELDER RUNE' : 'VANGUARD';
+  document.getElementById('hp-val').textContent = `${Math.round((state.hp / state.maxHp) * 100)}%`;
+  document.getElementById('hp-fill').style.width = `${(state.hp / state.maxHp) * 100}%`;
+  document.getElementById('ult-val').textContent = `${Math.round(state.ult)}%`;
+  document.getElementById('ult-fill').style.width = `${state.ult}%`;
+  document.getElementById('shards-val').textContent = Security.getShards();
+  document.getElementById('armory-shards').textContent = Security.getShards();
+  const rCount = state.relicsCollected.filter(Boolean).length;
+  document.getElementById('relics-val').textContent = `${rCount}/6`;
+}
+
+const keys = {};
+let dragging = false;
+let prevMouse = { x: 0, y: 0 };
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Escape' && state.cutsceneActive) endCutscene();
+  if (e.code >= 'Digit1' && e.code <= 'Digit6') switchHero(Number(e.code.replace('Digit', '')) - 1);
+  if (e.code === 'KeyE') triggerUltimate();
+  if (e.code === 'KeyF') handleInteract();
+  if (e.code === 'KeyG') {
+    sfx.playUltimate();
+    showToast('DUAL-HERO SYNERGY BLAST!');
+    enemies.forEach((_, idx) => damageEnemy(idx, 55));
+  }
+  if (e.code === 'KeyR') {
+    heroRigs[state.activeHero].root.position.set(0, 0, 18);
+    state.velY = 0;
+    showToast('SAFE ARENA RESPAWN COMPLETE');
+  }
+  if (e.code === 'KeyU') toggleStudio();
+  if (state.studioMode) {
+    if (e.code === 'KeyB') { state.lensWide = !state.lensWide; camera.fov = state.lensWide ? 78 : 58; camera.updateProjectionMatrix(); }
+    if (e.code === 'KeyH') { state.hudHidden = !state.hudHidden; document.getElementById('studio-hud').style.opacity = state.hudHidden ? '0.15' : '1'; }
+  }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+canvas.addEventListener('mousedown', e => {
+  sfx.init();
+  dragging = true;
+  prevMouse = { x: e.clientX, y: e.clientY };
+  if (e.button === 0 && !state.studioMode) firePrimaryAttack();
+  if (e.button === 2 && !state.studioMode) {
+    sfx.playShieldBounce();
+    showToast(`${HEROES[state.activeHero].name} · SIGNATURE ABILITY!`);
+    enemies.forEach((_, idx) => damageEnemy(idx, 45 * state.powerMult));
+  }
+});
+window.addEventListener('mouseup', () => { dragging = false; });
+window.addEventListener('mousemove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - prevMouse.x;
+  const dy = e.clientY - prevMouse.y;
+  prevMouse = { x: e.clientX, y: e.clientY };
+  state.cameraYaw -= dx * 0.0065;
+  state.cameraPitch = Math.max(0.08, Math.min(1.15, state.cameraPitch + dy * 0.0055));
+});
+canvas.addEventListener('wheel', e => {
+  state.cameraDist = Math.max(4.5, Math.min(22, state.cameraDist + e.deltaY * 0.008));
+}, { passive: true });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+function toggleStudio() {
+  state.studioMode = !state.studioMode;
+  document.getElementById('studio-hud').classList.toggle('hidden', !state.studioMode);
+  document.getElementById('hud-layer').classList.toggle('hidden', state.studioMode);
+  document.getElementById('top-bar').classList.toggle('hidden', state.studioMode);
+}
+
+document.querySelectorAll('.q-btn').forEach(btn => btn.addEventListener('click', () => applyQuality(btn.dataset.quality)));
+document.querySelectorAll('.hero-slot').forEach(btn => btn.addEventListener('click', () => switchHero(Number(btn.dataset.hero))));
+document.getElementById('btn-skip-cutscene').addEventListener('click', endCutscene);
+document.getElementById('btn-studio').addEventListener('click', toggleStudio);
+document.getElementById('btn-exit-studio').addEventListener('click', toggleStudio);
+document.getElementById('btn-respawn').addEventListener('click', () => { heroRigs[state.activeHero].root.position.set(0, 0, 18); showToast('RESPAWNED AT CITADEL CENTER'); });
+document.getElementById('btn-menu').addEventListener('click', () => document.getElementById('menu-modal').classList.remove('hidden'));
+document.getElementById('btn-close-menu').addEventListener('click', () => document.getElementById('menu-modal').classList.add('hidden'));
+document.getElementById('btn-exp-down').addEventListener('click', () => { renderer.toneMappingExposure = Math.max(0.5, renderer.toneMappingExposure - 0.15); });
+document.getElementById('btn-exp-up').addEventListener('click', () => { renderer.toneMappingExposure = Math.min(2.2, renderer.toneMappingExposure + 0.15); });
+document.getElementById('btn-lens').addEventListener('click', () => { state.lensWide = !state.lensWide; camera.fov = state.lensWide ? 78 : 58; camera.updateProjectionMatrix(); });
+document.getElementById('btn-hide-hud').addEventListener('click', () => { state.hudHidden = !state.hudHidden; document.getElementById('studio-hud').style.opacity = state.hudHidden ? '0.15' : '1'; });
+document.getElementById('btn-save-png').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = `celestial-vanguard-studio-${Date.now()}.png`;
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+
+document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+}));
+
+let selectedMenuChapter = 0;
+const chapGrid = document.getElementById('chapter-grid');
+CHAPTERS.forEach((ch, i) => {
+  const card = document.createElement('div');
+  card.className = 'chap-card' + (i === 0 ? ' selected' : '');
+  card.innerHTML = `<h4>${ch.title}</h4><p>${ch.puzzleGoal}</p>`;
+  card.addEventListener('click', () => {
+    selectedMenuChapter = i;
+    document.querySelectorAll('.chap-card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+  });
+  chapGrid.appendChild(card);
+});
+
+document.getElementById('btn-play-chapter').addEventListener('click', () => {
+  document.getElementById('menu-modal').classList.add('hidden');
+  setupChapter(selectedMenuChapter, false);
+});
+document.getElementById('btn-endless').addEventListener('click', () => {
+  document.getElementById('menu-modal').classList.add('hidden');
+  setupChapter(5, true);
+});
+
+function tryUpgrade(fn) {
+  if (Security.getShards() < 50) { showToast('NEED 50 COSMIC SHARDS!'); return; }
+  Security.setShards(Security.getShards() - 50);
+  fn();
+  sfx.playRelicPickup();
+  updateHUD();
+}
+document.getElementById('upg-power').addEventListener('click', () => tryUpgrade(() => { state.powerMult += 0.25; showToast('WEAPON OUTPUT UPGRADED!'); }));
+document.getElementById('upg-armor').addEventListener('click', () => tryUpgrade(() => { state.maxHp += 25; state.hp = state.maxHp; showToast('NANO-ARMOR UPGRADED!'); }));
+document.getElementById('upg-surge').addEventListener('click', () => tryUpgrade(() => { state.ult = 100; showToast('ASTRAL SURGE CHARGED!'); }));
+document.getElementById('warp-style-select').addEventListener('change', e => { state.warpStyle = e.target.value; });
+
+document.getElementById('btn-export-save').addEventListener('click', async () => {
+  const payload = JSON.stringify({ shards: Security.getShards(), relics: state.relicsCollected, power: state.powerMult });
+  const sig = await Security.hash(payload);
+  document.getElementById('save-code-box').value = btoa(JSON.stringify({ payload, sig }));
+});
+document.getElementById('btn-import-save').addEventListener('click', async () => {
+  try {
+    const parsed = JSON.parse(atob(document.getElementById('save-code-box').value.trim()));
+    if ((await Security.hash(parsed.payload)) !== parsed.sig) { Security.triggerTamper(); return; }
+    const data = JSON.parse(parsed.payload);
+    Security.setShards(data.shards || 0);
+    state.relicsCollected = data.relics || state.relicsCollected;
+    state.powerMult = data.power || 1.0;
+    updateHUD();
+    showToast('SAVE VERIFIED & LOADED!');
+  } catch { Security.triggerTamper(); }
+});
+
+const radarCtx = document.getElementById('radar-canvas').getContext('2d');
+function drawRadar() {
+  radarCtx.clearRect(0, 0, 148, 148);
+  const cx = 74, cy = 74;
+  radarCtx.strokeStyle = 'rgba(56, 217, 245, 0.25)';
+  radarCtx.beginPath(); radarCtx.arc(cx, cy, 48, 0, Math.PI * 2); radarCtx.stroke();
+
+  const p = heroRigs[state.activeHero].root.position;
+  radarCtx.fillStyle = '#38d9f5';
+  radarCtx.beginPath(); radarCtx.arc(cx, cy, 4, 0, Math.PI * 2); radarCtx.fill();
+
+  puzzleNodes.forEach(n => {
+    if (n.solved) return;
+    const rx = cx + (n.mesh.position.x - p.x) * 1.1;
+    const rz = cy + (n.mesh.position.z - p.z) * 1.1;
+    radarCtx.fillStyle = '#f5c451';
+    radarCtx.fillRect(rx - 3, rz - 3, 6, 6);
+  });
+
+  enemies.forEach(e => {
+    const rx = cx + (e.mesh.position.x - p.x) * 1.1;
+    const rz = cy + (e.mesh.position.z - p.z) * 1.1;
+    radarCtx.fillStyle = '#ff4d6d';
+    radarCtx.beginPath(); radarCtx.arc(rx, rz, 3, 0, Math.PI * 2); radarCtx.fill();
+  });
+}
+
+const clock = new THREE.Clock();
+let elapsed = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  elapsed += dt;
+
+  if (world.skyDome.material.uniforms) {
+    world.skyDome.material.uniforms.uTime.value = elapsed;
+    const targetStorm = (enemies.length > 3 && !state.runeAscended) ? 0.85 : 0.0;
+    world.skyDome.material.uniforms.uStormMix.value = THREE.MathUtils.damp(world.skyDome.material.uniforms.uStormMix.value, targetStorm, 2.2, dt);
+    document.getElementById('weather-val').textContent = targetStorm > 0.4 ? 'ECLIPSE STORM' : (state.runeAscended ? 'GOLDEN DAWN' : 'TWILIGHT');
+  }
+
+  world.exitPortalMat.uniforms && (world.exitPortalMat.uniforms.uTime.value = elapsed);
+  world.legionPortalMat.uniforms && (world.legionPortalMat.uniforms.uTime.value = elapsed);
+  if (world.starBeamMat.uniforms) {
+    world.starBeamMat.uniforms.uTime.value = elapsed;
+    state.beamTimer = Math.max(0, state.beamTimer - dt);
+    world.starBeamMat.uniforms.uOpacity.value = THREE.MathUtils.damp(world.starBeamMat.uniforms.uOpacity.value, state.beamTimer > 0 ? 0.92 : 0.0, 6, dt);
+  }
+
+  relicOrb.rotation.y += dt * 1.8;
+  relicOrb.position.y = 2.1 + Math.sin(elapsed * 3) * 0.18;
+  puzzleNodes.forEach(n => { n.mesh.rotation.y += dt * 1.4; n.mesh.rotation.x += dt * 0.7; });
+
+  const activeRig = heroRigs[state.activeHero];
+  const p = activeRig.root.position;
+
+  if (state.cutsceneActive) {
+    state.cutsceneTimer -= dt;
+    const camAng = elapsed * 0.45;
+    camera.position.lerp(new THREE.Vector3(p.x + Math.cos(camAng) * 8.5, p.y + 3.6, p.z + Math.sin(camAng) * 8.5), 4 * dt);
+    camera.lookAt(p.x, p.y + 1.6, p.z);
+    if (state.cutsceneTimer <= 0) endCutscene();
+  } else if (state.studioMode) {
+    const spd = (keys['ShiftLeft'] ? 28 : 12) * dt;
+    const fwd = new THREE.Vector3(-Math.sin(state.cameraYaw), 0, -Math.cos(state.cameraYaw));
+    const right = new THREE.Vector3(Math.cos(state.cameraYaw), 0, -Math.sin(state.cameraYaw));
+    if (keys['KeyW']) camera.position.addScaledVector(fwd, spd);
+    if (keys['KeyS']) camera.position.addScaledVector(fwd, -spd);
+    if (keys['KeyD']) camera.position.addScaledVector(right, spd);
+    if (keys['KeyA']) camera.position.addScaledVector(right, -spd);
+    if (keys['KeyE']) camera.position.y += spd;
+    if (keys['KeyQ']) camera.position.y = Math.max(0.6, camera.position.y - spd);
+    const lookTarget = camera.position.clone().add(new THREE.Vector3(-Math.sin(state.cameraYaw), -Math.sin(state.cameraPitch), -Math.cos(state.cameraYaw)));
+    camera.lookAt(lookTarget);
+  } else {
+    const hero = HEROES[state.activeHero];
+    const moveVec = new THREE.Vector3();
+    const fwd = new THREE.Vector3(-Math.sin(state.cameraYaw), 0, -Math.cos(state.cameraYaw));
+    const right = new THREE.Vector3(Math.cos(state.cameraYaw), 0, -Math.sin(state.cameraYaw));
+    if (keys['KeyW'] || keys['ArrowUp']) moveVec.add(fwd);
+    if (keys['KeyS'] || keys['ArrowDown']) moveVec.sub(fwd);
+    if (keys['KeyD'] || keys['ArrowRight']) moveVec.add(right);
+    if (keys['KeyA'] || keys['ArrowLeft']) moveVec.sub(right);
+
+    const moving = moveVec.lengthSq() > 0.001;
+    if (moving) {
+      moveVec.normalize();
+      p.addScaledVector(moveVec, hero.speed * dt);
+      const targetYaw = Math.atan2(moveVec.x, moveVec.z);
+      activeRig.root.rotation.y = THREE.MathUtils.damp(activeRig.root.rotation.y, targetYaw, 10, dt);
+    }
+
+    if (keys['Space']) {
+      if (hero.canFly) {
+        p.y = Math.min(24, p.y + 12 * dt);
+        state.velY = 0;
+      } else if (state.grounded) {
+        state.velY = 11.5;
+        state.grounded = false;
+      }
+    } else if (!hero.canFly || p.y > 0) {
+      state.velY -= 26 * dt;
+      p.y += state.velY * dt;
+      if (p.y <= 0) { p.y = 0; state.velY = 0; state.grounded = true; }
+    }
+
+    const rad = Math.hypot(p.x, p.z);
+    if (rad > 78) { p.x *= 78 / rad; p.z *= 78 / rad; }
+
+    const stride = moving ? Math.sin(elapsed * 11) * 0.65 : 0;
+    activeRig.leftLegPivot.rotation.x = THREE.MathUtils.damp(activeRig.leftLegPivot.rotation.x, stride, 10, dt);
+    activeRig.rightLegPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightLegPivot.rotation.x, -stride, 10, dt);
+
+    if (state.reloadAnimTimer > 0) {
+      state.reloadAnimTimer = Math.max(0, state.reloadAnimTimer - dt);
+      const drawAngle = state.reloadAnimTimer > 0.32 ? -2.4 : -1.35;
+      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, drawAngle, 14, dt);
+    } else if (state.attackAnimTimer > 0) {
+      state.attackAnimTimer = Math.max(0, state.attackAnimTimer - dt);
+      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, -1.45, 16, dt);
+    } else {
+      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, stride * 0.6, 10, dt);
+    }
+    activeRig.leftArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.leftArmPivot.rotation.x, -stride * 0.6, 10, dt);
+
+    heroRigs.forEach((rig, i) => {
+      if (i === state.activeHero || !rig.root.visible) return;
+      const offsetAng = (i / 6) * Math.PI * 2 + elapsed * 0.25;
+      const tx = p.x + Math.cos(offsetAng) * 4.5;
+      const tz = p.z + Math.sin(offsetAng) * 4.5;
+      rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, tx, 2.5, dt);
+      rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, tz, 2.5, dt);
+      rig.root.lookAt(p.x, rig.root.position.y, p.z);
+    });
+
+    const camX = p.x + Math.sin(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
+    const camY = p.y + 1.8 + Math.sin(state.cameraPitch) * state.cameraDist;
+    const camZ = p.z + Math.cos(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
+    camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, 10 * dt));
+    camera.lookAt(p.x, p.y + 1.6, p.z);
+  }
+
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const pr = projectiles[i];
+    pr.life -= dt;
+    pr.mesh.position.addScaledVector(pr.vel, dt);
+    let hit = false;
+    for (let j = enemies.length - 1; j >= 0; j--) {
+      if (enemies[j].mesh.position.distanceTo(pr.mesh.position) < (enemies[j].isBoss ? 2.4 : 1.3)) {
+        damageEnemy(j, pr.dmg);
+        hit = true;
+        break;
+      }
+    }
+    if (hit || pr.life <= 0) { scene.remove(pr.mesh); projectiles.splice(i, 1); }
+  }
+
+  enemies.forEach(e => {
+    const dir = new THREE.Vector3().subVectors(p, e.mesh.position);
+    dir.y = 0;
+    if (dir.length() > 1.8) {
+      dir.normalize();
+      e.mesh.position.addScaledVector(dir, e.speed * dt);
+    }
+  });
+
+  const nearInteractable =
+    puzzleNodes.some(n => !n.solved && n.mesh.position.distanceTo(p) < 4.5) ||
+    (!state.chapterRelicTaken && relicPedestal.position.distanceTo(p) < 4.5) ||
+    p.distanceTo(new THREE.Vector3(0, 0, -56)) < 6.5;
+  document.getElementById('interact-prompt').classList.toggle('hidden', !nearInteractable);
+
+  drawRadar();
+  if (composer) composer.render();
+  else renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+setupChapter(0, false);
+animate();
