@@ -208,6 +208,17 @@ export function buildSculptedCitadel(scene, renderer) {
   const islandMat = new THREE.MeshPhysicalMaterial({ color: 0x17233b, metalness: 0.28, roughness: 0.72, clearcoat: 0.45 });
   const waterMat = new THREE.MeshBasicMaterial({ color: 0x38d9f5, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false });
   const islands = [];
+  const godRays = [];
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.2;
+    const ray = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 2.8, 42, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: i % 2 ? 0x38d9f5 : 0xffd477, transparent: true, opacity: 0.045, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false })
+    );
+    ray.position.set(Math.cos(a) * 31, 29, Math.sin(a) * 31);
+    ray.rotation.z = 0.18 * Math.cos(a);
+    scene.add(ray); godRays.push(ray);
+  }
   for (let i = 0; i < 8; i++) {
     const a = i / 8 * Math.PI * 2;
     const island = new THREE.Group();
@@ -279,10 +290,12 @@ export function buildSculptedCitadel(scene, renderer) {
 
   const pCount = 800;
   const pPos = new Float32Array(pCount * 3);
+  const pVel = new Float32Array(pCount);
   for (let i = 0; i < pCount; i++) {
     pPos[i * 3] = (Math.random() - 0.5) * 120;
     pPos[i * 3 + 1] = Math.random() * 44;
     pPos[i * 3 + 2] = (Math.random() - 0.5) * 120;
+    pVel[i] = 0.35 + Math.random() * 1.05;
   }
   const pGeo = new THREE.BufferGeometry();
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
@@ -311,7 +324,9 @@ export function buildSculptedCitadel(scene, renderer) {
     starBeam,
     starBeamMat,
     weatherPoints,
+    emberVelocity: pVel,
     islands,
+    godRays,
     armorMap,
     bumpMap,
     normalMap,
