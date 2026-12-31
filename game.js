@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { sfx } from './audio.js';
 import { buildSculptedCitadel, buildSculptedHeroRig } from './world.js';
+import { CinematicGradeShader } from './shaders.js';
 
 const HEROES = [
   { id: 'IGNIS', name: 'IGNIS-MK7', supName: 'IGNIS-OMEGA', primary: 0xb91c1c, accent: 0xf59e0b, speed: 15, canFly: true },
@@ -114,6 +117,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDraw
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.25;
 
@@ -138,6 +142,7 @@ function applyQuality(mode) {
     renderer.setPixelRatio(1);
     world.sunLight.shadow.mapSize.set(512, 512);
   }
+  if (heroRigs) heroRigs.forEach((rig, i) => { if (rig.heroLight) rig.heroLight.castShadow = i === state.activeHero && mode === 'ULTRA'; });
   if (world.sunLight.shadow.map) { world.sunLight.shadow.map.dispose(); world.sunLight.shadow.map = null; }
 }
 
@@ -146,15 +151,19 @@ scene.fog = new THREE.FogExp2(0x070b19, 0.0042);
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 650);
 const world = buildSculptedCitadel(scene, renderer);
-applyQuality(qualityMode);
 
 let composer = null;
 let bloomPass = null;
+let gradePass = null;
 try {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.52, 0.65, 0.84);
   composer.addPass(bloomPass);
+  gradePass = new ShaderPass(CinematicGradeShader);
+  gradePass.uniforms.uResolution.value.set(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio());
+  composer.addPass(gradePass);
+  composer.addPass(new OutputPass());
 } catch { composer = null; }
 
 const heroRigs = HEROES.map((h, idx) => {
@@ -163,6 +172,11 @@ const heroRigs = HEROES.map((h, idx) => {
   rig.followVelocity = new THREE.Vector3();
   rig.heroLight = new THREE.PointLight(h.accent, 3.2, 15, 1.8);
   rig.heroLight.position.set(0, 1.7, 0);
+  rig.heroLight.castShadow = idx === 0 && qualityMode === 'ULTRA';
+  rig.heroLight.shadow.mapSize.set(256, 256);
+  rig.heroLight.shadow.camera.near = 0.5;
+  rig.heroLight.shadow.camera.far = 16;
+  rig.heroLight.shadow.bias = -0.001;
   rig.root.add(rig.heroLight);
   rig.root.position.set((idx - 2.5) * 2.8, 0, 16);
   scene.add(rig.root);
@@ -197,13 +211,14 @@ const state = {
   velY: 0,
   grounded: true
 };
+applyQuality(qualityMode);
 
 const puzzleNodes = [];
 const enemies = [];
 const projectiles = [];
-const shockwaves = [];
 const hitBursts = [];
-const sparkGeo = new THREE.TetrahedronGeometry(0.075, 0);
+const sparkGeometry = new THREE.TetrahedronGeometry(0.075, 0);
+const shockwaves = [];
 
 function kickCamera(amount = 0.22) { state.shake = Math.min(0.75, state.shake + amount); }
 
@@ -223,13 +238,14 @@ function spawnHitBurst(position, color = 0xfde047) {
   const group = new THREE.Group();
   const particles = [];
   for (let i = 0; i < 9; i++) {
-    const mesh = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color, toneMapped: false }));
+    const mesh = new THREE.Mesh(sparkGeometry, new THREE.MeshBasicMaterial({ color, toneMapped: false }));
     mesh.position.copy(position);
-    const a = (i / 9) * Math.PI * 2;
-    particles.push({ mesh, velocity: new THREE.Vector3(Math.cos(a) * (2 + Math.random() * 4), 1.5 + Math.random() * 4, Math.sin(a) * (2 + Math.random() * 4)) });
+    const angle = i / 9 * Math.PI * 2;
+    particles.push({ mesh, velocity: new THREE.Vector3(Math.cos(angle) * (2 + Math.random() * 4), 1.5 + Math.random() * 4, Math.sin(angle) * (2 + Math.random() * 4)) });
     group.add(mesh);
   }
-  scene.add(group); hitBursts.push({ group, particles, life: 0.42 });
+  scene.add(group);
+  hitBursts.push({ group, particles, life: 0.42 });
 }
 
 function animateRigGait(rig, speed, running, dt) {
@@ -397,6 +413,7 @@ function switchHero(idx) {
   }
   const prevPos = heroRigs[state.activeHero].root.position.clone();
   state.activeHero = idx;
+  heroRigs.forEach((rig, i) => { if (rig.heroLight) rig.heroLight.castShadow = i === idx && qualityMode === 'ULTRA'; });
   heroRigs[idx].root.position.copy(prevPos);
   document.querySelectorAll('.hero-slot').forEach((b, i) => b.classList.toggle('active', i === idx));
 
@@ -717,6 +734,7 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   elapsed += dt;
+  if (gradePass) gradePass.uniforms.uTime.value = elapsed;
 
   if (world.skyDome.material.uniforms) {
     world.skyDome.material.uniforms.uTime.value = elapsed;
@@ -770,6 +788,19 @@ function animate() {
     fx.mesh.scale.setScalar(0.1 + t * fx.maxRadius);
     fx.mesh.material.opacity = (1 - t) * 0.92;
     if (t >= 1) { scene.remove(fx.mesh); fx.mesh.geometry.dispose(); fx.mesh.material.dispose(); shockwaves.splice(i, 1); }
+  }
+  for (let i = hitBursts.length - 1; i >= 0; i--) {
+    const burst = hitBursts[i]; burst.life -= dt;
+    burst.particles.forEach(({ mesh, velocity }) => {
+      mesh.position.addScaledVector(velocity, dt);
+      velocity.y -= 9 * dt;
+      mesh.scale.multiplyScalar(0.985);
+    });
+    if (burst.life <= 0) {
+      scene.remove(burst.group);
+      burst.group.children.forEach(mesh => mesh.material.dispose());
+      hitBursts.splice(i, 1);
+    }
   }
 
   const activeRig = heroRigs[state.activeHero];
@@ -940,6 +971,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+  if (gradePass) gradePass.uniforms.uResolution.value.set(renderer.domElement.width, renderer.domElement.height);
 });
 
 setupChapter(0, false);
