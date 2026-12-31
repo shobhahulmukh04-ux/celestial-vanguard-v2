@@ -715,6 +715,19 @@ function animate() {
       fall.scale.x = fall.scale.z = 0.84 + Math.sin(elapsed * 2.5 + i) * 0.12;
     });
   });
+  world.godRays.forEach((ray, i) => {
+    ray.material.opacity = 0.028 + (Math.sin(elapsed * 0.65 + i * 1.7) + 1) * 0.014;
+  });
+  const emberPositions = world.weatherPoints.geometry.attributes.position;
+  const emberArray = emberPositions.array;
+  for (let i = 0; i < world.emberVelocity.length; i++) {
+    const k = i * 3;
+    emberArray[k + 1] += world.emberVelocity[i] * dt;
+    emberArray[k] += Math.sin(elapsed * 0.7 + i * 0.17) * dt * 0.22;
+    emberArray[k + 2] += Math.cos(elapsed * 0.55 + i * 0.11) * dt * 0.12;
+    if (emberArray[k + 1] > 44) emberArray[k + 1] = 0;
+  }
+  emberPositions.needsUpdate = true;
   scene.traverse(obj => {
     if (obj.userData.brazierLight) {
       const pulse = 0.84 + 0.16 * Math.sin(elapsed * 5.2 + obj.userData.phase);
