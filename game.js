@@ -698,4 +698,112 @@ function animate() {
   } else {
     const hero = HEROES[state.activeHero];
     const moveVec = new THREE.Vector3();
-    const fwd = new THREE.
+    const fwd = new THREE.Vector3(-Math.sin(state.cameraYaw), 0, -Math.cos(state.cameraYaw));
+    const right = new THREE.Vector3(Math.cos(state.cameraYaw), 0, -Math.sin(state.cameraYaw));
+    if (keys['KeyW'] || keys['ArrowUp']) moveVec.add(fwd);
+    if (keys['KeyS'] || keys['ArrowDown']) moveVec.sub(fwd);
+    if (keys['KeyD'] || keys['ArrowRight']) moveVec.add(right);
+    if (keys['KeyA'] || keys['ArrowLeft']) moveVec.sub(right);
+
+    const moving = moveVec.lengthSq() > 0.001;
+    if (moving) {
+      moveVec.normalize();
+      p.addScaledVector(moveVec, hero.speed * dt);
+      const targetYaw = Math.atan2(moveVec.x, moveVec.z);
+      activeRig.root.rotation.y = THREE.MathUtils.damp(activeRig.root.rotation.y, targetYaw, 10, dt);
+    }
+
+    if (keys['Space']) {
+      if (hero.canFly) {
+        p.y = Math.min(24, p.y + 12 * dt);
+        state.velY = 0;
+      } else if (state.grounded) {
+        state.velY = 11.5;
+        state.grounded = false;
+      }
+    } else if (!hero.canFly || p.y > 0) {
+      state.velY -= 26 * dt;
+      p.y += state.velY * dt;
+      if (p.y <= 0) { p.y = 0; state.velY = 0; state.grounded = true; }
+    }
+
+    const rad = Math.hypot(p.x, p.z);
+    if (rad > 78) { p.x *= 78 / rad; p.z *= 78 / rad; }
+
+    const stride = moving ? Math.sin(elapsed * 11) * 0.65 : 0;
+    activeRig.leftLegPivot.rotation.x = THREE.MathUtils.damp(activeRig.leftLegPivot.rotation.x, stride, 10, dt);
+    activeRig.rightLegPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightLegPivot.rotation.x, -stride, 10, dt);
+
+    if (state.reloadAnimTimer > 0) {
+      state.reloadAnimTimer = Math.max(0, state.reloadAnimTimer - dt);
+      const drawAngle = state.reloadAnimTimer > 0.32 ? -2.4 : -1.35;
+      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, drawAngle, 14, dt);
+    } else if (state.attackAnimTimer > 0) {
+      state.attackAnimTimer = Math.max(0, state.attackAnimTimer - dt);
+      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, -1.45, 16, dt);
+    } else {
+      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, stride * 0.6, 10, dt);
+    }
+    activeRig.leftArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.leftArmPivot.rotation.x, -stride * 0.6, 10, dt);
+
+    heroRigs.forEach((rig, i) => {
+      if (i === state.activeHero || !rig.root.visible) return;
+      const offsetAng = (i / 6) * Math.PI * 2 + elapsed * 0.25;
+      const tx = p.x + Math.cos(offsetAng) * 4.8;
+      const tz = p.z + Math.sin(offsetAng) * 4.8;
+      rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, tx, 2.5, dt);
+      rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, tz, 2.5, dt);
+      rig.root.lookAt(p.x, rig.root.position.y, p.z);
+    });
+
+    const camX = p.x + Math.sin(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
+    const camY = p.y + 1.6 + Math.sin(state.cameraPitch) * state.cameraDist;
+    const camZ = p.z + Math.cos(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
+    camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, 10 * dt));
+    camera.lookAt(p.x, p.y + 2.1, p.z - 4.0);
+  }
+
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const pr = projectiles[i];
+    pr.life -= dt;
+    pr.mesh.position.addScaledVector(pr.vel, dt);
+    let hit = false;
+    for (let j = enemies.length - 1; j >= 0; j--) {
+      if (enemies[j].mesh.position.distanceTo(pr.mesh.position) < (enemies[j].isBoss ? 2.4 : 1.3)) {
+        damageEnemy(j, pr.dmg);
+        hit = true;
+        break;
+      }
+    }
+    if (hit || pr.life <= 0) { scene.remove(pr.mesh); projectiles.splice(i, 1); }
+  }
+
+  enemies.forEach(e => {
+    const dir = new THREE.Vector3().subVectors(p, e.mesh.position);
+    dir.y = 0;
+    if (dir.length() > 1.8) {
+      dir.normalize();
+      e.mesh.position.addScaledVector(dir, e.speed * dt);
+    }
+  });
+
+  const nearInteractable =
+    puzzleNodes.some(n => !n.solved && n.mesh.position.distanceTo(p) < 4.5) ||
+    (!state.chapterRelicTaken && relicPedestal.position.distanceTo(p) < 4.5) ||
+    p.distanceTo(new THREE.Vector3(0, 0, -56)) < 6.5;
+  document.getElementById('interact-prompt').classList.toggle('hidden', !nearInteractable);
+
+  drawRadar();
+  if (composer) composer.render();
+  else renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+setupChapter(0, false);
+animate();
