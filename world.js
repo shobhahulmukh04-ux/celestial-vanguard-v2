@@ -236,6 +236,47 @@ function createNeonSignMaterial(label, accent) {
   return new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, side: THREE.DoubleSide });
 }
 
+function createStreetTree(x, z, variant, leafMaterials, barkMaterial) {
+  const root = new THREE.Group(); root.position.set(x, 0, z);
+  const trunkProfile = [new THREE.Vector2(0, 0), new THREE.Vector2(0.24, 0), new THREE.Vector2(0.18, 1.2), new THREE.Vector2(0.14, 3.3), new THREE.Vector2(0.085, 5.7), new THREE.Vector2(0, 5.9)];
+  const trunk = new THREE.Mesh(new THREE.LatheGeometry(trunkProfile, 20), barkMaterial); trunk.castShadow = true; root.add(trunk);
+  for (const side of [-1, 1]) {
+    const branchCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 3.5, 0), new THREE.Vector3(side * 0.6, 4.4, 0), new THREE.Vector3(side * 1.45, 5.0, 0.1), new THREE.Vector3(side * 2.1, 5.15, 0.1)]);
+    const branch = new THREE.Mesh(new THREE.TubeGeometry(branchCurve, 18, 0.11, 8, false), barkMaterial); branch.castShadow = true; root.add(branch);
+  }
+  const canopy = new THREE.Group(); canopy.position.y = 5.7; root.add(canopy);
+  const puffGeo = new THREE.SphereGeometry(1, 24, 18);
+  const clusters = [[0, 0.65, 0, 2.25, 1.65, 1.8], [-1.45, 0.05, 0.2, 1.55, 1.35, 1.55], [1.45, 0.12, -0.1, 1.55, 1.4, 1.55], [0.15, 1.25, 1.0, 1.55, 1.3, 1.3], [-0.35, 0.9, -1.05, 1.45, 1.25, 1.4], [-2.2, 0.7, -0.1, 1.05, 1.0, 1.1], [2.15, 0.8, 0.2, 1.1, 1.05, 1.1]];
+  clusters.forEach((cluster, i) => {
+    const puff = new THREE.Mesh(puffGeo, leafMaterials[(variant + (i === 0 ? 0 : i % 2)) % leafMaterials.length]);
+    puff.position.set(cluster[0], cluster[1], cluster[2]); puff.scale.set(cluster[3], cluster[4], cluster[5]); puff.castShadow = true; puff.receiveShadow = true; canopy.add(puff);
+  });
+  return { group: root, canopy, phase: variant * 1.37 + z * 0.08 };
+}
+
+function createTrafficCar(paint, trim) {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshPhysicalMaterial({ color: paint, metalness: 0.72, roughness: 0.19, clearcoat: 1, clearcoatRoughness: 0.06 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0b1c27, metalness: 0.38, roughness: 0.1, transmission: 0.15, clearcoat: 1 });
+  const rubberMat = new THREE.MeshStandardMaterial({ color: 0x080b10, roughness: 0.82 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.48, 4.25), bodyMat); body.position.y = 0.55; body.castShadow = true; body.receiveShadow = true; group.add(body);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 1.5), bodyMat); hood.position.set(0, 0.86, -1.25); group.add(hood);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 1.75), glassMat); cabin.position.set(0, 0.98, 0.12); cabin.castShadow = true; group.add(cabin);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.13, 1.05), bodyMat); roof.position.set(0, 1.27, 0.18); group.add(roof);
+  const spoiler = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.09, 0.18), bodyMat); spoiler.position.set(0, 1.02, 1.92); group.add(spoiler);
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xff214a, toneMapped: false });
+  const headMat = new THREE.MeshBasicMaterial({ color: trim, toneMapped: false });
+  for (const side of [-1, 1]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 0.24, 24), rubberMat); wheel.rotation.z = Math.PI / 2; wheel.position.set(side * 1.06, 0.4, -1.25); group.add(wheel);
+    const rearWheel = wheel.clone(); rearWheel.position.z = 1.25; group.add(rearWheel);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.06), tailMat); tail.position.set(side * 0.64, 0.72, 2.14); group.add(tail);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.1, 0.06), headMat); head.position.set(side * 0.64, 0.71, -2.15); group.add(head);
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.13, 0.35), bodyMat); mirror.position.set(side * 1.16, 0.91, -0.55); group.add(mirror);
+  }
+  const underGlow = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.03, 2.5), new THREE.MeshBasicMaterial({ color: trim, transparent: true, opacity: 0.48, toneMapped: false })); underGlow.position.y = 0.19; group.add(underGlow);
+  return group;
+}
+
 export function buildSculptedCitadel(scene, renderer) {
   scene.background = new THREE.Color(0x76707a);
   scene.fog = new THREE.FogExp2(0x5c5965, 0.006);
@@ -280,7 +321,7 @@ export function buildSculptedCitadel(scene, renderer) {
   }
   const marking = new THREE.MeshStandardMaterial({ color: 0xffc66d, emissive: 0xff6c26, emissiveIntensity: 0.24, roughness: 0.3 });
   const laneWhite = new THREE.MeshStandardMaterial({ color: 0xdce5ee, emissive: 0x71809a, emissiveIntensity: 0.14, roughness: 0.3 });
-  for (const x of [-0.18, 0.18]) { const line = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.018, 184), marking); line.position.set(x, 0.015, 0); scene.add(line); }
+  for (const x of [1.05, 1.32]) { const line = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.018, 184), marking); line.position.set(x, 0.015, 0); scene.add(line); }
   for (const x of [-10.1, -5.05, 5.05, 10.1]) for (let z = -86; z <= 86; z += 13) {
     const dash = new THREE.Mesh(new THREE.BoxGeometry(x === -10.1 || x === 10.1 ? 0.12 : 0.14, 0.018, 4.5), laneWhite);
     dash.position.set(x, 0.018, z); scene.add(dash);
@@ -350,6 +391,35 @@ export function buildSculptedCitadel(scene, renderer) {
     obstacles.push({ x: side * 21.5, z, r: 4 });
   }
 
+  const treeBark = new THREE.MeshPhysicalMaterial({ color: 0x332a2d, metalness: 0.12, roughness: 0.82 });
+  const leafMaterials = [
+    new THREE.MeshPhysicalMaterial({ color: 0xc84770, roughness: 0.88, emissive: 0x35101c, emissiveIntensity: 0.22 }),
+    new THREE.MeshPhysicalMaterial({ color: 0xe07891, roughness: 0.84, emissive: 0x4b1727, emissiveIntensity: 0.2 }),
+    new THREE.MeshPhysicalMaterial({ color: 0x267d72, roughness: 0.9, emissive: 0x0b2724, emissiveIntensity: 0.14 })
+  ];
+  const trees = [];
+  for (const side of [-1, 1]) for (let i = 0; i < 6; i++) {
+    const tree = createStreetTree(side * (18.6 + (i % 2) * 0.6), -83 + i * 30.8, (i + (side > 0 ? 1 : 0)) % 4 === 0 ? 2 : (i + (side > 0 ? 1 : 0)) % 3, leafMaterials, treeBark);
+    scene.add(tree.group); trees.push(tree);
+  }
+
+  const crosswalkMat = new THREE.MeshStandardMaterial({ color: 0xd7e6eb, emissive: 0x465d67, emissiveIntensity: 0.18, roughness: 0.38 });
+  for (const z of [-48, 30]) for (let x = -14; x <= 14; x += 2.1) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.02, 0.72), crosswalkMat); stripe.position.set(x, 0.02, z); scene.add(stripe);
+  }
+
+  const trafficCars = [];
+  const trafficSpecs = [
+    { paint: 0x9e2730, trim: 0xff363b, x: -9.2, z: -21, velocity: -2.25 },
+    { paint: 0x72818d, trim: 0x72ebee, x: 9.0, z: -43, velocity: 3.2 },
+    { paint: 0x273b56, trim: 0x39dced, x: 9.1, z: -72, velocity: 2.7 },
+    { paint: 0xc04c2e, trim: 0xff764c, x: -9.0, z: -59, velocity: -2.8 }
+  ];
+  trafficSpecs.forEach(spec => {
+    const car = createTrafficCar(spec.paint, spec.trim); car.position.set(spec.x, 0, spec.z); scene.add(car);
+    trafficCars.push({ group: car, velocity: spec.velocity, baseX: spec.x });
+  });
+
   const godRays = [];
   for (let i = 0; i < 5; i++) {
     const ray = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.72, 34, 8, 1, true), new THREE.MeshBasicMaterial({ color: i % 2 ? 0x41ded7 : 0xff9675, transparent: true, opacity: 0.034, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }));
@@ -364,7 +434,21 @@ export function buildSculptedCitadel(scene, renderer) {
   const wing = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.16, 0.78), bodyMat); wing.position.y = -0.04; hovercraft.add(wing);
   const orangeEdge = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.04, 0.08), new THREE.MeshBasicMaterial({ color: 0xff633d, toneMapped: false })); orangeEdge.position.set(0, 0.06, 0.2); hovercraft.add(orangeEdge);
   const cyanEdge = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.05, 0.08), lampMat); cyanEdge.position.set(0, -0.18, 1.05); hovercraft.add(cyanEdge);
-  for (const x of [-2.8, 2.8]) { const engine = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 0.72, 24), bodyMat); engine.rotation.x = Math.PI / 2; engine.position.set(x, -0.16, 0.5); hovercraft.add(engine); const jet = new THREE.Mesh(new THREE.CircleGeometry(0.23, 24), new THREE.MeshBasicMaterial({ color: 0x29eee3, toneMapped: false })); jet.position.set(x, -0.16, 0.88); hovercraft.add(jet); }
+  hull.scale.x = 4.65; canopy.scale.x = 2.05;
+  const wingGlowMat = new THREE.MeshBasicMaterial({ color: 0xff633d, toneMapped: false });
+  for (const side of [-1, 1]) {
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(side * 0.7, -2.8); wingShape.lineTo(side * 7.8, -1.4); wingShape.lineTo(side * 11.4, 1.4);
+    wingShape.lineTo(side * 9.6, 2.5); wingShape.lineTo(side * 4.6, 1.35); wingShape.lineTo(side * 1.2, 1.1); wingShape.closePath();
+    const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.16, bevelEnabled: true, bevelSegments: 3, bevelSize: 0.13, bevelThickness: 0.08 }); wingGeo.rotateX(-Math.PI / 2);
+    const outerWing = new THREE.Mesh(wingGeo, bodyMat); outerWing.position.y = -0.1; outerWing.castShadow = true; hovercraft.add(outerWing);
+    const traceCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(side * 1.1, -0.015, 2.5), new THREE.Vector3(side * 4.2, 0.025, 1.5), new THREE.Vector3(side * 8.8, 0.015, 0.8), new THREE.Vector3(side * 10.5, -0.01, -0.7)]);
+    const trace = new THREE.Mesh(new THREE.TubeGeometry(traceCurve, 38, 0.055, 8, false), wingGlowMat); hovercraft.add(trace);
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.56, 2.25, 5), bodyMat); fin.rotation.x = -Math.PI / 2; fin.rotation.z = side * 0.25; fin.position.set(side * 3.2, 0.6, -2.7); hovercraft.add(fin);
+    const engine = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 1.25, 24), bodyMat); engine.rotation.x = Math.PI / 2; engine.position.set(side * 3.05, -0.16, 0.5); hovercraft.add(engine);
+    const jet = new THREE.Mesh(new THREE.CircleGeometry(0.27, 24), new THREE.MeshBasicMaterial({ color: 0x29eee3, toneMapped: false })); jet.position.set(side * 3.05, -0.16, 1.14); hovercraft.add(jet);
+  }
+  const tailSpine = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 4.8), new THREE.MeshStandardMaterial({ color: 0x536272, metalness: 0.88, roughness: 0.16 })); tailSpine.position.set(0, 0.06, -1.2); hovercraft.add(tailSpine);
   hovercraft.position.set(0, 18.5, -37); hovercraft.rotation.y = Math.PI; scene.add(hovercraft);
 
   const portalGroup = new THREE.Group(); portalGroup.position.set(0, 0, -56);
@@ -390,7 +474,7 @@ export function buildSculptedCitadel(scene, renderer) {
   const legionPortalMat = createSparkPortalMaterial(0xff783e);
   for (let i = 0; i < 30; i++) { const pMesh = new THREE.Mesh(new THREE.CircleGeometry(3.4, 32), legionPortalMat); const angle = -Math.PI * 0.9 + (i / 29) * Math.PI * 0.8; pMesh.position.set(Math.sin(angle) * 42, 4 + (i % 3) * 3.2, -Math.cos(angle) * 36 + 18); pMesh.lookAt(0, 3, 0); portalLegionGroup.add(pMesh); }
   scene.add(portalLegionGroup);
-  return { skyDome, environmentTarget, sunLight, ambient, obstacles, exitPortalMat, starBeam, starBeamMat, weatherPoints: rain, emberVelocity: rainVelocity, weatherType: 'rain', islands: [], godRays, armorMap, bumpMap, normalMap, roughnessMap, portalLegionGroup, legionPortalMat, streetPosts, hovercraft, hovercraftBaseY: hovercraft.position.y };
+  return { skyDome, environmentTarget, sunLight, ambient, obstacles, exitPortalMat, starBeam, starBeamMat, weatherPoints: rain, emberVelocity: rainVelocity, weatherType: 'rain', islands: [], godRays, armorMap, bumpMap, normalMap, roughnessMap, portalLegionGroup, legionPortalMat, streetPosts, trees, trafficCars, hovercraft, hovercraftBaseY: hovercraft.position.y };
 }
 
 export function buildSculptedHeroRig(heroDef) {
