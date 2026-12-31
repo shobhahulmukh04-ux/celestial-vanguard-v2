@@ -252,6 +252,20 @@ export function buildSculptedCitadel(scene, renderer) {
     col.receiveShadow = true;
     scene.add(col);
 
+    const flutes = new THREE.Group();
+    const fluteMat = new THREE.MeshPhysicalMaterial({ color: 0xd6b35c, metalness: 0.88, roughness: 0.22, clearcoat: 0.8 });
+    for (let f = 0; f < 8; f++) {
+      const theta = (f / 8) * Math.PI * 2;
+      const points = [
+        new THREE.Vector3(cx + Math.cos(theta) * 1.03, 1.95, cz + Math.sin(theta) * 1.03),
+        new THREE.Vector3(cx + Math.cos(theta) * 0.98, 6.8, cz + Math.sin(theta) * 0.98),
+        new THREE.Vector3(cx + Math.cos(theta) * 1.02, 12.3, cz + Math.sin(theta) * 1.02)
+      ];
+      const flute = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 24, 0.035, 6, false), fluteMat);
+      flute.castShadow = true; flutes.add(flute);
+    }
+    scene.add(flutes);
+
     const ring = new THREE.Mesh(new THREE.TorusGeometry(1.26, 0.06, 12, 48), goldMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.set(cx, 7.2, cz);
@@ -380,6 +394,31 @@ export function buildSculptedHeroRig(heroDef) {
   torso.castShadow = true;
   root.add(torso);
 
+  const breastShape = new THREE.Shape();
+  breastShape.moveTo(-0.3, 0.18); breastShape.quadraticCurveTo(-0.22, 0.34, 0, 0.38);
+  breastShape.quadraticCurveTo(0.22, 0.34, 0.3, 0.18); breastShape.lineTo(0.22, -0.03);
+  breastShape.lineTo(0, -0.13); breastShape.lineTo(-0.22, -0.03); breastShape.closePath();
+  const breastPlate = new THREE.Mesh(new THREE.ExtrudeGeometry(breastShape, { depth: 0.09, bevelEnabled: true, bevelSegments: 3, steps: 1, bevelSize: 0.035, bevelThickness: 0.025 }), armorMat);
+  breastPlate.position.set(0, 1.38, 0.34); breastPlate.castShadow = true; root.add(breastPlate);
+
+  const abMat = new THREE.MeshPhysicalMaterial({ color: heroDef.primary, metalness: 0.82, roughness: 0.24, clearcoat: 0.9, bumpMap: heroSurfaceMaps?.bumpMap, bumpScale: 0.018 });
+  for (let row = 0; row < 3; row++) for (let side = -1; side <= 1; side += 2) {
+    const ab = new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 12), abMat);
+    ab.scale.set(1.25, 0.72, 0.36); ab.position.set(side * 0.105, 1.18 - row * 0.13, 0.27); root.add(ab);
+  }
+
+  const wingShape = new THREE.Shape();
+  wingShape.moveTo(0, 0.6); wingShape.bezierCurveTo(0.48, 0.86, 1.18, 0.58, 1.52, 0.08);
+  wingShape.bezierCurveTo(1.15, 0.18, 0.88, -0.28, 0.42, -1.05);
+  wingShape.bezierCurveTo(0.34, -0.42, 0.18, 0.1, 0, 0.6);
+  const wingMat = new THREE.MeshPhysicalMaterial({ color: heroDef.accent, emissive: heroDef.accent, emissiveIntensity: 0.8, metalness: 0.32, roughness: 0.25, transmission: 0.08, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false });
+  const wings = [];
+  for (const side of [-1, 1]) {
+    const wing = new THREE.Mesh(new THREE.ExtrudeGeometry(wingShape, { depth: 0.08, bevelEnabled: true, bevelSegments: 2, bevelSize: 0.035, bevelThickness: 0.025 }), wingMat);
+    wing.position.set(side * 0.34, 1.13, -0.34); wing.rotation.y = side * 0.08; wing.scale.x = side;
+    root.add(wing); wings.push(wing);
+  }
+
   // Glowing Reactor Core + Trim Collar + Spine Thruster
   const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 2), trimMat);
   core.position.set(0, 1.66, 0.33);
@@ -436,23 +475,33 @@ export function buildSculptedHeroRig(heroDef) {
   if (heroDef.id === 'IGNIS') {
     const rail = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.038, 10, 24), trimMat);
     rail.rotation.x = Math.PI / 2;
-    weaponGroup.add(rail);
+    const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.15, 0.4, 20), trimMat);
+    emitter.rotation.x = Math.PI / 2; emitter.position.z = 0.22;
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffc857 }));
+    core.position.z = 0.37; weaponGroup.add(rail, emitter, core);
   } else if (heroDef.id === 'THUNDRAX') {
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 2.2, 14), trimMat);
     shaft.rotation.x = Math.PI / 2;
     const blade = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.07, 12, 24, Math.PI * 1.2), trimMat);
     blade.position.z = 0.92;
-    weaponGroup.add(shaft, blade);
+    const secondBlade = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.055, 12, 32, Math.PI * 1.05), trimMat);
+    secondBlade.position.set(0, 0.05, 0.96); secondBlade.rotation.z = Math.PI;
+    weaponGroup.add(shaft, blade, secondBlade);
   } else if (heroDef.id === 'BASTION') {
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.07, 32), trimMat);
     disc.rotation.x = Math.PI / 2;
-    weaponGroup.add(disc);
+    const shieldCore = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.085, 48), armorMat);
+    const shieldRune = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.035, 10, 48), new THREE.MeshBasicMaterial({ color: 0xc5f6ff }));
+    shieldRune.position.y = 0.055; weaponGroup.add(disc, shieldCore, shieldRune);
   } else if (heroDef.id === 'KRONO') {
     const clamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 2), trimMat);
-    weaponGroup.add(clamp);
+    const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 14), armorMat);
+    knuckle.position.set(0, -0.1, 0.14); weaponGroup.add(clamp, knuckle);
   } else if (heroDef.id === 'NYX') {
     const tonfa = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.04, 10, 22, Math.PI), trimMat);
-    weaponGroup.add(tonfa);
+    const crescent = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.035, 10, 26, Math.PI * 0.72), trimMat);
+    crescent.position.set(0.12, 0.08, 0.12); crescent.rotation.z = Math.PI;
+    weaponGroup.add(tonfa, crescent);
   } else if (heroDef.id === 'KESTREL') {
     bowArc = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.034, 10, 28, Math.PI * 0.92), trimMat);
     bowArc.rotation.z = -Math.PI * 0.46;
@@ -510,6 +559,7 @@ export function buildSculptedHeroRig(heroDef) {
     rightArmPivot,
     weaponGroup,
     bowArc,
+    wings,
     leftLegPivot,
     rightLegPivot,
     runeHalo
