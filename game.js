@@ -159,6 +159,9 @@ try {
 
 const heroRigs = HEROES.map((h, idx) => {
   const rig = buildSculptedHeroRig(h);
+  rig.heroLight = new THREE.PointLight(h.accent, 3.2, 15, 1.8);
+  rig.heroLight.position.set(0, 1.7, 0);
+  rig.root.add(rig.heroLight);
   rig.root.position.set((idx - 2.5) * 2.8, 0, 16);
   scene.add(rig.root);
   return rig;
@@ -186,8 +189,9 @@ const state = {
   reloadAnimTimer: 0,
   attackAnimTimer: 0,
   cameraYaw: 0,
-  cameraPitch: 0.16,
-  cameraDist: 8.2,
+  cameraPitch: 0.22,
+  cameraDist: 10.5,
+  shake: 0,
   velY: 0,
   grounded: true
 };
@@ -195,6 +199,21 @@ const state = {
 const puzzleNodes = [];
 const enemies = [];
 const projectiles = [];
+const shockwaves = [];
+
+function kickCamera(amount = 0.22) { state.shake = Math.min(0.75, state.shake + amount); }
+
+function spawnShockwave(position, color = 0x38d9f5, maxRadius = 22) {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.82, 1, 64),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.copy(position).add(new THREE.Vector3(0, 0.12, 0));
+  mesh.scale.setScalar(0.1);
+  scene.add(mesh);
+  shockwaves.push({ mesh, age: 0, duration: 0.72, maxRadius });
+}
 
 const relicPedestal = new THREE.Group();
 relicPedestal.position.set(0, 0, -26);
@@ -211,8 +230,8 @@ function spawnWave(count, isBoss = false) {
     const scale = isBossUnit ? 2.1 : 1.0;
     const enemyGroup = new THREE.Group();
     const armorMat = new THREE.MeshPhysicalMaterial({
-      color: isBossUnit ? 0x14532d : 0x1e1b4b,
-      emissive: isBossUnit ? 0xef4444 : 0x9333ea,
+      color: 0x111522,
+      emissive: 0x510b1b,
       emissiveIntensity: 0.6,
       metalness: 0.9,
       roughness: 0.16
@@ -224,7 +243,16 @@ function spawnWave(count, isBoss = false) {
     const crown = new THREE.Mesh(new THREE.TorusGeometry(0.36 * scale, 0.05 * scale, 8, 20, Math.PI), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
     crown.position.set(0, 2.42 * scale, 0);
     crown.rotation.z = Math.PI;
-    enemyGroup.add(torso, helm, crown);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.4 * scale, 0.075 * scale, 0.08 * scale), new THREE.MeshBasicMaterial({ color: 0xff234f }));
+    visor.position.set(0, 2.25 * scale, 0.25 * scale);
+    const hornGeo = new THREE.ConeGeometry(0.12 * scale, 0.72 * scale, 8);
+    const hornMat = new THREE.MeshPhysicalMaterial({ color: 0x080b14, metalness: 0.78, roughness: 0.22 });
+    const hornL = new THREE.Mesh(hornGeo, hornMat), hornR = new THREE.Mesh(hornGeo, hornMat);
+    hornL.position.set(-0.22 * scale, 2.57 * scale, -0.02); hornR.position.set(0.22 * scale, 2.57 * scale, -0.02);
+    hornL.rotation.z = 0.48; hornR.rotation.z = -0.48;
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.13 * scale, 1.5 * scale, 0.2 * scale), new THREE.MeshPhysicalMaterial({ color: 0x6d1230, emissive: 0xb11239, emissiveIntensity: 2.2, metalness: 0.74, roughness: 0.18 }));
+    sword.position.set(0.58 * scale, 1.15 * scale, 0.25 * scale); sword.rotation.z = -0.34;
+    enemyGroup.add(torso, helm, crown, visor, hornL, hornR, sword);
 
     const ang = (i / Math.max(1, count)) * Math.PI * 1.4 - Math.PI * 0.7;
     const dist = 34 + Math.random() * 16;
@@ -359,6 +387,7 @@ function firePrimaryAttack() {
   const rig = heroRigs[state.activeHero];
   const hero = HEROES[state.activeHero];
   state.attackAnimTimer = 0.35;
+  kickCamera(0.025);
   if (hero.id === 'KESTREL') {
     state.reloadAnimTimer = 0.65;
     sfx.playBowShot();
@@ -372,17 +401,19 @@ function firePrimaryAttack() {
 
   const forward = new THREE.Vector3(-Math.sin(state.cameraYaw), 0, -Math.cos(state.cameraYaw)).normalize();
   const bolt = new THREE.Mesh(
-    new THREE.SphereGeometry(hero.id === 'KESTREL' ? 0.18 : 0.32, 10, 10),
-    new THREE.MeshBasicMaterial({ color: state.runeAscended ? 0xfde047 : hero.accent })
+    new THREE.SphereGeometry(hero.id === 'KESTREL' ? 0.18 : 0.32, 18, 14),
+    new THREE.MeshBasicMaterial({ color: state.runeAscended ? 0xfde047 : hero.accent, toneMapped: false })
   );
   bolt.position.copy(rig.root.position).add(new THREE.Vector3(0, 1.6, 0)).addScaledVector(forward, 1.2);
   scene.add(bolt);
-  projectiles.push({ mesh: bolt, vel: forward.multiplyScalar(42), dmg: 32 * state.powerMult * (state.runeAscended ? 1.6 : 1.0), life: 1.4 });
+  projectiles.push({ mesh: bolt, vel: forward.multiplyScalar(48), dmg: 32 * state.powerMult * (state.runeAscended ? 1.6 : 1.0), life: 1.4 });
 }
 
 function triggerUltimate() {
   if (state.ult < 100 || state.cutsceneActive) return;
   state.ult = 0;
+  kickCamera(0.55);
+  spawnShockwave(heroRigs[state.activeHero].root.position, HEROES[state.activeHero].accent, 22);
   sfx.playUltimate();
   const p = heroRigs[state.activeHero].root.position;
   world.starBeam.position.set(p.x, 65, p.z);
@@ -402,6 +433,7 @@ function damageEnemy(i, dmg) {
   if (!e) return;
   e.hp -= dmg;
   if (e.hp <= 0) {
+    kickCamera(e.isBoss ? 0.2 : 0.075);
     scene.remove(e.mesh);
     enemies.splice(i, 1);
     Security.setShards(Security.getShards() + (e.isBoss ? 120 : 25));
@@ -492,6 +524,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyE') triggerUltimate();
   if (e.code === 'KeyF') handleInteract();
   if (e.code === 'KeyG') {
+    kickCamera(0.42);
+    spawnShockwave(heroRigs[state.activeHero].root.position, 0xffd166, 17);
     sfx.playUltimate();
     showToast('DUAL-HERO SYNERGY BLAST!');
     enemies.forEach((_, idx) => damageEnemy(idx, 55));
@@ -673,9 +707,39 @@ function animate() {
   relicOrb.rotation.y += dt * 1.8;
   relicOrb.position.y = 2.3 + Math.sin(elapsed * 3) * 0.18;
   puzzleNodes.forEach(n => { n.mesh.rotation.y += dt * 1.4; n.mesh.rotation.x += dt * 0.7; });
+  world.islands.forEach(island => {
+    island.group.position.y = island.baseY + Math.sin(elapsed * 0.42 + island.phase) * 1.25;
+    island.group.rotation.y += dt * 0.035;
+    island.falls.forEach((fall, i) => {
+      fall.material.opacity = 0.32 + (Math.sin(elapsed * 3.4 + island.phase + i) + 1) * 0.12;
+      fall.scale.x = fall.scale.z = 0.84 + Math.sin(elapsed * 2.5 + i) * 0.12;
+    });
+  });
+  scene.traverse(obj => {
+    if (obj.userData.brazierLight) {
+      const pulse = 0.84 + 0.16 * Math.sin(elapsed * 5.2 + obj.userData.phase);
+      obj.scale.set(1, 0.8 + pulse * 0.35, 1);
+      obj.userData.brazierLight.intensity = 1.8 + pulse * 0.8;
+    }
+  });
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const fx = shockwaves[i]; fx.age += dt;
+    const t = Math.min(1, fx.age / fx.duration);
+    fx.mesh.scale.setScalar(0.1 + t * fx.maxRadius);
+    fx.mesh.material.opacity = (1 - t) * 0.92;
+    if (t >= 1) { scene.remove(fx.mesh); fx.mesh.geometry.dispose(); fx.mesh.material.dispose(); shockwaves.splice(i, 1); }
+  }
 
   const activeRig = heroRigs[state.activeHero];
   const p = activeRig.root.position;
+  state.attackAnimTimer = Math.max(0, state.attackAnimTimer - dt);
+  state.reloadAnimTimer = Math.max(0, state.reloadAnimTimer - dt);
+  const attackPhase = state.attackAnimTimer > 0 ? Math.sin((1 - state.attackAnimTimer / 0.35) * Math.PI) : 0;
+  activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, -attackPhase * 0.78, 14, dt);
+  if (activeRig.bowArc) {
+    const draw = state.reloadAnimTimer > 0 ? Math.sin((1 - state.reloadAnimTimer / 0.65) * Math.PI) : 0;
+    activeRig.bowArc.scale.set(1 + draw * 0.12, 1 + draw * 0.22, 1 + draw * 0.12);
+  }
 
   if (state.cutsceneActive) {
     state.cutsceneTimer -= dt;
@@ -708,14 +772,15 @@ function animate() {
     const moving = moveVec.lengthSq() > 0.001;
     if (moving) {
       moveVec.normalize();
-      p.addScaledVector(moveVec, hero.speed * dt);
+      const sprinting = keys['ShiftLeft'] || keys['ShiftRight'];
+      p.addScaledVector(moveVec, hero.speed * (sprinting ? 1.55 : 1) * dt);
       const targetYaw = Math.atan2(moveVec.x, moveVec.z);
       activeRig.root.rotation.y = THREE.MathUtils.damp(activeRig.root.rotation.y, targetYaw, 10, dt);
     }
 
     if (keys['Space']) {
       if (hero.canFly) {
-        p.y = Math.min(24, p.y + 12 * dt);
+        p.y = Math.min(24, p.y + (keys['ShiftLeft'] || keys['ShiftRight'] ? 18 : 12) * dt);
         state.velY = 0;
       } else if (state.grounded) {
         state.velY = 11.5;
@@ -753,16 +818,26 @@ function animate() {
     });
 
     const camX = p.x + Math.sin(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
-    const camY = p.y + 1.6 + Math.sin(state.cameraPitch) * state.cameraDist;
+    const camY = p.y + 1.8 + Math.sin(state.cameraPitch) * state.cameraDist;
     const camZ = p.z + Math.cos(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
-    camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, 10 * dt));
-    camera.lookAt(p.x, p.y + 2.1, p.z - 4.0);
+    camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 1 - Math.exp(-7.5 * dt));
+    camera.lookAt(p.x, p.y + 1.8, p.z);
+    const speedBoost = (keys['ShiftLeft'] || keys['ShiftRight'] || (hero.canFly && keys['Space'])) ? 8 : 0;
+    camera.fov = THREE.MathUtils.damp(camera.fov, state.lensWide ? 78 : 60 + speedBoost, 4.5, dt);
+    camera.updateProjectionMatrix();
+  }
+
+  state.shake = Math.max(0, state.shake - dt * 1.8);
+  if (state.shake > 0 && !state.studioMode) {
+    camera.position.x += (Math.random() - 0.5) * state.shake * 0.16;
+    camera.position.y += (Math.random() - 0.5) * state.shake * 0.12;
   }
 
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const pr = projectiles[i];
     pr.life -= dt;
     pr.mesh.position.addScaledVector(pr.vel, dt);
+    pr.mesh.scale.setScalar(0.82 + Math.sin(elapsed * 24 + i) * 0.12);
     let hit = false;
     for (let j = enemies.length - 1; j >= 0; j--) {
       if (enemies[j].mesh.position.distanceTo(pr.mesh.position) < (enemies[j].isBoss ? 2.4 : 1.3)) {
@@ -771,7 +846,7 @@ function animate() {
         break;
       }
     }
-    if (hit || pr.life <= 0) { scene.remove(pr.mesh); projectiles.splice(i, 1); }
+    if (hit || pr.life <= 0) { scene.remove(pr.mesh); pr.mesh.geometry.dispose(); pr.mesh.material.dispose(); projectiles.splice(i, 1); }
   }
 
   enemies.forEach(e => {
@@ -803,3 +878,5 @@ window.addEventListener('resize', () => {
 
 setupChapter(0, false);
 animate();
+
+
