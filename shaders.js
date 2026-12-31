@@ -57,8 +57,11 @@ export function createTwilightSkyDome() {
         float aurora = noise(dir.xz * 3.5 + vec2(uTime * 0.02, -uTime * 0.015));
         sky += vec3(0.08, 0.32, 0.58) * aurora * smoothstep(0.15, 0.75, h) * 0.42;
 
-        float star = smoothstep(0.994, 0.9995, hash(floor(dir.xz * 280.0 + dir.y * 160.0)));
-        sky += vec3(0.95, 0.97, 1.0) * star * smoothstep(0.18, 0.85, h);
+        vec2 starCell = floor(dir.xz * 280.0 + dir.y * 160.0);
+        float starSeed = hash(starCell);
+        float star = smoothstep(0.994, 0.9995, starSeed);
+        float twinkle = 0.58 + 0.42 * sin(uTime * (1.2 + starSeed * 3.4) + starSeed * 31.0);
+        sky += vec3(0.95, 0.97, 1.0) * star * twinkle * smoothstep(0.18, 0.85, h);
 
         gl_FragColor = vec4(sky, 1.0);
       }
@@ -136,3 +139,5 @@ export function createStarConduitBeamMaterial() {
     `
   });
 }
+
+
