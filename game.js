@@ -190,7 +190,8 @@ const heroRigs = HEROES.map((h, idx) => {
   rig.heroLight.shadow.camera.far = 16;
   rig.heroLight.shadow.bias = -0.001;
   rig.root.add(rig.heroLight);
-  rig.root.position.set((idx - 2.5) * 2.8, 0, 16);
+  const openingFormation = [[0, 16], [-5.3, 14], [5.3, 14], [-9.2, 8], [0, 5.8], [9.2, 8]];
+  rig.root.position.set(openingFormation[idx][0], 0, openingFormation[idx][1]);
   scene.add(rig.root);
   rig.contactShadow = createContactShadow();
   scene.add(rig.contactShadow);
@@ -1027,6 +1028,16 @@ function animate() {
   emberPositions.needsUpdate = true;
   world.streetPosts?.forEach(({ light, phase }) => { light.intensity = 2.05 + Math.sin(elapsed * 2.1 + phase) * 0.38; });
   if (world.hovercraft) world.hovercraft.position.y = world.hovercraftBaseY + Math.sin(elapsed * 0.72) * 0.32;
+  world.trees?.forEach(({ canopy, phase }) => {
+    canopy.rotation.z = Math.sin(elapsed * 0.8 + phase) * 0.018;
+    canopy.rotation.x = Math.cos(elapsed * 0.65 + phase) * 0.012;
+  });
+  world.trafficCars?.forEach(({ group, velocity, baseX }, i) => {
+    group.position.z += velocity * dt;
+    if (velocity < 0 && group.position.z < -91) group.position.z = 91;
+    if (velocity > 0 && group.position.z > 91) group.position.z = -91;
+    group.position.x = baseX + Math.sin(elapsed * 0.38 + i * 1.7) * 0.11;
+  });
   scene.traverse(obj => {
     if (obj.userData.brazierLight) {
       const pulse = 0.84 + 0.16 * Math.sin(elapsed * 5.2 + obj.userData.phase);
