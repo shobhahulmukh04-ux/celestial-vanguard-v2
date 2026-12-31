@@ -4,6 +4,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { sfx } from './audio.js';
 import { buildSculptedCitadel, buildSculptedHeroRig } from './world.js';
 import { CinematicGradeShader } from './shaders.js';
@@ -121,7 +125,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.25;
+renderer.toneMappingExposure = 1.15;
 
 let qualityMode = 'HIGH';
 try {
@@ -157,10 +161,16 @@ const world = buildSculptedCitadel(scene, renderer);
 let composer = null;
 let bloomPass = null;
 let gradePass = null;
+let ssaoPass = null;
 try {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.52, 0.65, 0.84);
+  ssaoPass = new SSAOPass(scene, camera, window.innerWidth, window.innerHeight);
+  ssaoPass.kernelRadius = 9;
+  ssaoPass.minDistance = 0.004;
+  ssaoPass.maxDistance = 0.12;
+  composer.addPass(ssaoPass);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.45, 0.55, 0.85);
   composer.addPass(bloomPass);
   gradePass = new ShaderPass(CinematicGradeShader);
   gradePass.uniforms.uResolution.value.set(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio());
@@ -259,6 +269,154 @@ function animateRigGait(rig, speed, running, dt) {
   rig.leftArmPivot.rotation.x = -swing * 0.72;
   rig.rightArmPivot.rotation.x = swing * 0.72 - (rig.attackPose || 0);
   rig.torso.position.y = Math.abs(Math.sin(rig.gaitPhase * 2)) * stride * (running ? 0.055 : 0.025);
+}
+
+const CHARACTER_ASSETS = {
+  soldier: 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/models/gltf/Soldier.glb',
+  xbot: 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/models/gltf/Xbot.glb',
+  hdr: 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/textures/equirectangular/venice_sunset_1k.hdr'
+};
+
+function findClip(clips, expression) { return clips.find(clip => expression.test(clip.name)); }
+
+function makeProceduralAttackClip(model, mixer) {
+  const arm = [];
+  model.traverse(node => { if (node.isBone && /right.*arm|arm.*right|mixamorig.*rightarm/i.test(node.name)) arm.push(node); });
+  if (!arm.length) return null;
+  const bone = arm[0];
+  const base = bone.quaternion.clone();
+  const strike = base.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.78, 0, 0.42)));
+  return new THREE.AnimationClip('Attack', 0.42, [new THREE.QuaternionKeyframeTrack(`${bone.name}.quaternion`, [0, 0.12, 0.28, 0.42], [...base.toArray(), ...strike.toArray(), ...base.toArray(), ...base.toArray()])]);
+}
+
+function makeEnergyWeapon(hero, index) {
+  const group = new THREE.Group();
+  const glow = new THREE.MeshPhysicalMaterial({ color: hero.accent, emissive: hero.accent, emissiveIntensity: 2.2, metalness: 0.64, roughness: 0.18, clearcoat: 1 });
+  const metal = new THREE.MeshPhysicalMaterial({ color: hero.primary, metalness: 0.9, roughness: 0.2, clearcoat: 1 });
+  const blade = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.66, 6, 20), glow);
+  blade.position.y = 0.46; group.add(blade);
+  const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.34, 20), metal);
+  hilt.position.y = -0.02; group.add(hilt);
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.026, 10, 32), metal);
+  guard.rotation.x = Math.PI / 2; guard.position.y = 0.12; group.add(guard);
+  if (index === 1) {
+    const crescent = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.06, 12, 36, Math.PI * 1.35), glow);
+    crescent.position.set(0.2, 0.82, 0); group.add(crescent);
+  } else if (index === 2) {
+    const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.09, 48), metal);
+    shield.rotation.x = Math.PI / 2; shield.position.set(-0.32, 0.24, 0); group.add(shield);
+    const shieldArc = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.035, 12, 44), glow);
+    shieldArc.position.set(-0.32, 0.24, 0.06); group.add(shieldArc);
+  } else if (index === 4) {
+    const twin = blade.clone(); twin.position.set(0.19, 0.42, -0.08); twin.rotation.z = -0.34; group.add(twin);
+  } else if (index === 5) {
+    group.remove(blade, guard);
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.025, 12, 40, Math.PI), glow);
+    bow.rotation.z = -Math.PI / 2; bow.position.y = 0.38; group.add(bow);
+    const string = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.82, 8), new THREE.MeshBasicMaterial({ color: 0xd8fbff }));
+    string.position.y = 0.38; group.add(string);
+  }
+  return group;
+}
+
+function installGLBHero(rig, gltf, index) {
+  const model = cloneSkeleton(gltf.scene);
+  const hero = HEROES[index];
+  model.traverse(node => {
+    if (!node.isMesh) return;
+    node.castShadow = true; node.receiveShadow = true; node.frustumCulled = false;
+    if (node.geometry?.attributes?.uv && !node.geometry.attributes.uv2) node.geometry.setAttribute('uv2', node.geometry.attributes.uv.clone());
+    const tintMaterial = source => new THREE.MeshPhysicalMaterial({
+      color: hero.primary,
+      map: source?.map || null,
+      normalMap: source?.normalMap || rig.armorMat.normalMap,
+      roughnessMap: source?.roughnessMap || rig.armorMat.roughnessMap,
+      aoMap: rig.armorMat.aoMap,
+      metalness: 0.76,
+      roughness: 0.24,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.1,
+      emissive: hero.accent,
+      emissiveIntensity: 0.045
+    });
+    node.material = Array.isArray(node.material) ? node.material.map(tintMaterial) : tintMaterial(node.material);
+  });
+  const bounds = new THREE.Box3().setFromObject(model);
+  const size = bounds.getSize(new THREE.Vector3());
+  const fit = 2.36 / Math.max(size.y, 0.001);
+  model.scale.setScalar(fit);
+  model.position.set(-((bounds.min.x + bounds.max.x) * 0.5) * fit, -bounds.min.y * fit, -((bounds.min.z + bounds.max.z) * 0.5) * fit);
+  model.updateMatrixWorld(true);
+
+  const preservedFallback = new Set([rig.heroLight, ...(rig.wings || []), rig.core]);
+  rig.root.children.forEach(child => { if (!preservedFallback.has(child)) child.visible = false; });
+  rig.wings?.forEach(wing => { wing.visible = true; });
+  rig.root.add(model);
+  rig.loadedModel = model;
+  rig.loadedAsset = index % 2 === 0 ? 'Soldier.glb' : 'Xbot.glb';
+  const coreMat = new THREE.MeshPhysicalMaterial({ color: hero.accent, emissive: hero.accent, emissiveIntensity: 2.6, metalness: 0.25, roughness: 0.14, clearcoat: 1 });
+  const reactor = new THREE.Mesh(new THREE.SphereGeometry(0.115, 28, 20), coreMat);
+  reactor.position.set(0, 1.34, 0.23); rig.root.add(reactor);
+  const weapon = makeEnergyWeapon(hero, index);
+  let hand = null;
+  model.traverse(node => { if (node.isBone && /right.?hand|hand.?r|mixamorig.*rightHand/i.test(node.name) && !hand) hand = node; });
+  if (hand) { weapon.position.set(0, 0.02, 0.04); hand.add(weapon); }
+  else { weapon.position.set(0.46, 0.9, 0.18); rig.root.add(weapon); }
+  rig.loadedWeapon = weapon;
+
+  const clips = gltf.animations || [];
+  const idle = findClip(clips, /idle|stand/i) || clips[0];
+  const walk = findClip(clips, /walk/i) || idle;
+  const run = findClip(clips, /run|sprint/i) || walk;
+  const attack = findClip(clips, /attack|shoot|strike|fight/i) || makeProceduralAttackClip(model, null);
+  rig.mixer = new THREE.AnimationMixer(model);
+  rig.motionActions = {
+    idle: idle ? rig.mixer.clipAction(idle) : null,
+    walk: walk ? rig.mixer.clipAction(walk) : null,
+    run: run ? rig.mixer.clipAction(run) : null,
+    attack: attack ? rig.mixer.clipAction(attack) : null
+  };
+  rig.currentMotion = null;
+  rig.mixer.addEventListener('finished', event => { if (event.action === rig.motionActions.attack) rig.currentMotion = null; });
+  if (rig.motionActions.idle) { rig.motionActions.idle.play(); rig.currentMotion = rig.motionActions.idle; }
+}
+
+function setRigMotion(rig, name, fade = 0.2) {
+  if (!rig.motionActions) return;
+  const next = rig.motionActions[name] || rig.motionActions.idle;
+  if (!next || next === rig.currentMotion) return;
+  if (rig.currentMotion === rig.motionActions.attack && rig.currentMotion.isRunning()) return;
+  next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(fade).play();
+  rig.currentMotion?.fadeOut(fade);
+  rig.currentMotion = next;
+}
+
+function loadExternalVisuals() {
+  const loader = new GLTFLoader();
+  Promise.all([
+    loader.loadAsync(CHARACTER_ASSETS.soldier).catch(() => null),
+    loader.loadAsync(CHARACTER_ASSETS.xbot).catch(() => null)
+  ]).then(([soldier, xbot]) => {
+    heroRigs.forEach((rig, index) => {
+      const asset = index % 2 === 0 ? soldier : xbot;
+      const backup = asset ? null : (index % 2 === 0 ? xbot : soldier);
+      if (asset || backup) installGLBHero(rig, asset || backup, index);
+    });
+  }).catch(() => {});
+
+  new RGBELoader().setDataType(THREE.HalfFloatType).load(CHARACTER_ASSETS.hdr, texture => {
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      const target = pmrem.fromEquirectangular(texture);
+      const oldTarget = world.environmentTarget;
+      scene.environment = target.texture;
+      world.environmentTarget = target;
+      oldTarget?.dispose();
+      texture.dispose();
+      pmrem.dispose();
+    } catch { texture.dispose(); }
+  }, undefined, () => {});
 }
 
 const relicPedestal = new THREE.Group();
@@ -445,6 +603,14 @@ function firePrimaryAttack() {
   const hero = HEROES[state.activeHero];
   state.attackAnimTimer = 0.35;
   kickCamera(0.025);
+  setRigMotion(rig, 'attack', 0.06);
+  const attackAction = rig.motionActions?.attack;
+  if (attackAction) {
+    attackAction.setLoop(THREE.LoopOnce, 1);
+    attackAction.clampWhenFinished = true;
+    attackAction.reset().fadeIn(0.06).play();
+    rig.currentMotion = attackAction;
+  }
   if (hero.id === 'KESTREL') {
     state.reloadAnimTimer = 0.65;
     sfx.playBowShot();
@@ -881,14 +1047,8 @@ function animate() {
     if (rad > 78) { p.x *= 78 / rad; p.z *= 78 / rad; }
 
     if (activeRig.mixer) {
+      setRigMotion(activeRig, moving ? ((keys['ControlLeft'] || keys['ControlRight']) ? 'run' : 'walk') : 'idle');
       activeRig.mixer.update(dt);
-      if (moving && activeRig.runAction && !activeRig.runAction.isRunning()) {
-        activeRig.idleAction?.fadeOut(0.2);
-        activeRig.runAction.reset().fadeIn(0.2).play();
-      } else if (!moving && activeRig.idleAction && !activeRig.idleAction.isRunning()) {
-        activeRig.runAction?.fadeOut(0.2);
-        activeRig.idleAction.reset().fadeIn(0.2).play();
-      }
     }
 
     animateRigGait(activeRig, moving ? hero.speed * ((keys['ControlLeft'] || keys['ControlRight']) ? 1.55 : 1) : 0, keys['ControlLeft'] || keys['ControlRight'], dt);
@@ -899,7 +1059,6 @@ function animate() {
     const partyRunning = keys['ControlLeft'] || keys['ControlRight'];
     heroRigs.forEach((rig, i) => {
       if (i === state.activeHero || !rig.root.visible) return;
-      if (rig.mixer) rig.mixer.update(dt);
       const slot = formation[i < state.activeHero ? i : i - 1];
       const tx = p.x - leadForward.x * slot[1] + leadRight.x * slot[0];
       const tz = p.z - leadForward.z * slot[1] + leadRight.z * slot[0];
@@ -924,6 +1083,10 @@ function animate() {
         rig.root.rotation.y = THREE.MathUtils.damp(rig.root.rotation.y, state.cameraYaw, 2.8, dt);
       }
       animateRigGait(rig, travel, partyRunning, dt);
+      if (rig.mixer) {
+        setRigMotion(rig, travel < 0.2 ? 'idle' : (partyRunning ? 'run' : 'walk'));
+        rig.mixer.update(dt);
+      }
     });
 
     const camX = p.x + Math.sin(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
@@ -983,9 +1146,11 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+  if (ssaoPass) ssaoPass.setSize(window.innerWidth, window.innerHeight);
   if (gradePass) gradePass.uniforms.uResolution.value.set(renderer.domElement.width, renderer.domElement.height);
 });
 
+loadExternalVisuals();
 setupChapter(0, false);
 animate();
 
