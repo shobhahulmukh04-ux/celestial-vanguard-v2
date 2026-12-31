@@ -115,7 +115,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.25;
 
 let qualityMode = 'HIGH';
 try {
@@ -142,9 +142,9 @@ function applyQuality(mode) {
 }
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x0b1122, 0.0085);
+scene.fog = new THREE.FogExp2(0x131b36, 0.0055);
 
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 600);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 650);
 const world = buildSculptedCitadel(scene, renderer);
 applyQuality(qualityMode);
 
@@ -153,13 +153,13 @@ let bloomPass = null;
 try {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.48, 0.65, 0.84);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.65, 0.82);
   composer.addPass(bloomPass);
 } catch { composer = null; }
 
 const heroRigs = HEROES.map((h, idx) => {
   const rig = buildSculptedHeroRig(h);
-  rig.root.position.set((idx - 2.5) * 2.4, 0, 14);
+  rig.root.position.set((idx - 2.5) * 2.6, 0, 16);
   scene.add(rig.root);
   return rig;
 });
@@ -186,8 +186,8 @@ const state = {
   reloadAnimTimer: 0,
   attackAnimTimer: 0,
   cameraYaw: 0,
-  cameraPitch: 0.32,
-  cameraDist: 10.5,
+  cameraPitch: 0.16,
+  cameraDist: 8.2,
   velY: 0,
   grounded: true
 };
@@ -198,33 +198,39 @@ const projectiles = [];
 
 const relicPedestal = new THREE.Group();
 relicPedestal.position.set(0, 0, -26);
-const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 1.1, 20), new THREE.MeshPhysicalMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.2 }));
-pedBase.position.y = 0.55;
-const relicOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 1), new THREE.MeshBasicMaterial({ color: 0xf5c451 }));
-relicOrb.position.y = 2.1;
+const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.0, 1.2, 20), new THREE.MeshPhysicalMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.2 }));
+pedBase.position.y = 0.6;
+const relicOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 1), new THREE.MeshBasicMaterial({ color: 0xf5c451 }));
+relicOrb.position.y = 2.3;
 relicPedestal.add(pedBase, relicOrb);
 scene.add(relicPedestal);
 
 function spawnWave(count, isBoss = false) {
   for (let i = 0; i < count; i++) {
     const isBossUnit = isBoss && i === 0;
-    const scale = isBossUnit ? 2.3 : 1.0;
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.45 * scale, 0.85 * scale, 8, 14),
-      new THREE.MeshPhysicalMaterial({
-        color: isBossUnit ? 0x14532d : 0x4c1d95,
-        emissive: isBossUnit ? 0xef4444 : 0x7e22ce,
-        emissiveIntensity: 0.45,
-        metalness: 0.85,
-        roughness: 0.22
-      })
-    );
+    const scale = isBossUnit ? 2.2 : 1.0;
+    const enemyGroup = new THREE.Group();
+    const armorMat = new THREE.MeshPhysicalMaterial({
+      color: isBossUnit ? 0x14532d : 0x3b0764,
+      emissive: isBossUnit ? 0xef4444 : 0x9333ea,
+      emissiveIntensity: 0.55,
+      metalness: 0.85,
+      roughness: 0.2
+    });
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.95 * scale, 1.15 * scale, 0.58 * scale), armorMat);
+    chest.position.y = 1.45 * scale;
+    const helm = new THREE.Mesh(new THREE.OctahedronGeometry(0.36 * scale, 0), armorMat);
+    helm.position.y = 2.28 * scale;
+    const horns = new THREE.Mesh(new THREE.TorusGeometry(0.42 * scale, 0.06 * scale, 6, 16, Math.PI), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    horns.position.set(0, 2.45 * scale, 0);
+    horns.rotation.z = Math.PI;
+    enemyGroup.add(chest, helm, horns);
+
     const ang = Math.random() * Math.PI * 2;
     const dist = 24 + Math.random() * 22;
-    body.position.set(Math.cos(ang) * dist, 1.2 * scale, Math.sin(ang) * dist - 10);
-    body.castShadow = true;
-    scene.add(body);
-    enemies.push({ mesh: body, hp: isBossUnit ? 320 : 55, maxHp: isBossUnit ? 320 : 55, isBoss: isBossUnit, speed: isBossUnit ? 5.2 : 6.4 });
+    enemyGroup.position.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist - 10);
+    scene.add(enemyGroup);
+    enemies.push({ mesh: enemyGroup, hp: isBossUnit ? 320 : 55, maxHp: isBossUnit ? 320 : 55, isBoss: isBossUnit, speed: isBossUnit ? 5.2 : 6.4 });
   }
 }
 
@@ -247,10 +253,10 @@ function setupChapter(idx, endless = false) {
   const coords = [[-16, -6], [16, -6], [0, -16]];
   coords.forEach(([x, z], i) => {
     const m = new THREE.Mesh(
-      new THREE.TorusKnotGeometry(0.75, 0.22, 48, 12),
-      new THREE.MeshPhysicalMaterial({ color: 0x38d9f5, emissive: 0x0284c7, emissiveIntensity: 0.6, metalness: 0.8, roughness: 0.2 })
+      new THREE.TorusKnotGeometry(0.85, 0.24, 48, 12),
+      new THREE.MeshPhysicalMaterial({ color: 0x38d9f5, emissive: 0x0284c7, emissiveIntensity: 0.7, metalness: 0.85, roughness: 0.18 })
     );
-    m.position.set(x, 1.8, z);
+    m.position.set(x, 2.0, z);
     scene.add(m);
     puzzleNodes.push({ mesh: m, solved: false, idx: i });
   });
@@ -298,7 +304,7 @@ function triggerThundraxRuneAscension() {
   heroRigs[1].root.visible = true;
   switchHero(1);
   const tPos = heroRigs[1].root.position;
-  world.starBeam.position.set(tPos.x, 60, tPos.z);
+  world.starBeam.position.set(tPos.x, 65, tPos.z);
   state.beamTimer = 2.6;
   sfx.playUltimate();
 
@@ -306,7 +312,7 @@ function triggerThundraxRuneAscension() {
     rig.runeHalo.visible = true;
     rig.trimMat.color.setHex(0xfde047);
     rig.trimMat.emissive.setHex(0xf59e0b);
-    rig.trimMat.emissiveIntensity = 0.85;
+    rig.trimMat.emissiveIntensity = 0.95;
   });
 
   triggerCutscene(
@@ -339,7 +345,7 @@ function switchHero(idx) {
   document.querySelectorAll('.hero-slot').forEach((b, i) => b.classList.toggle('active', i === idx));
 
   if (idx === 1 || state.warpStyle === 'STAR_CONDUIT') {
-    world.starBeam.position.set(prevPos.x, 60, prevPos.z);
+    world.starBeam.position.set(prevPos.x, 65, prevPos.z);
     state.beamTimer = 1.1;
     sfx.playThunder();
   } else {
@@ -366,10 +372,10 @@ function firePrimaryAttack() {
 
   const forward = new THREE.Vector3(-Math.sin(state.cameraYaw), 0, -Math.cos(state.cameraYaw)).normalize();
   const bolt = new THREE.Mesh(
-    new THREE.SphereGeometry(hero.id === 'KESTREL' ? 0.16 : 0.28, 10, 10),
+    new THREE.SphereGeometry(hero.id === 'KESTREL' ? 0.18 : 0.32, 10, 10),
     new THREE.MeshBasicMaterial({ color: state.runeAscended ? 0xfde047 : hero.accent })
   );
-  bolt.position.copy(rig.root.position).add(new THREE.Vector3(0, 1.5, 0)).addScaledVector(forward, 1.1);
+  bolt.position.copy(rig.root.position).add(new THREE.Vector3(0, 1.6, 0)).addScaledVector(forward, 1.2);
   scene.add(bolt);
   projectiles.push({ mesh: bolt, vel: forward.multiplyScalar(42), dmg: 32 * state.powerMult * (state.runeAscended ? 1.6 : 1.0), life: 1.4 });
 }
@@ -379,7 +385,7 @@ function triggerUltimate() {
   state.ult = 0;
   sfx.playUltimate();
   const p = heroRigs[state.activeHero].root.position;
-  world.starBeam.position.set(p.x, 60, p.z);
+  world.starBeam.position.set(p.x, 65, p.z);
   state.beamTimer = 1.4;
   showToast(`${HEROES[state.activeHero].supName} · ASTRAL SURGE UNLEASHED!`);
 
@@ -497,7 +503,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.code === 'KeyU') toggleStudio();
   if (state.studioMode) {
-    if (e.code === 'KeyB') { state.lensWide = !state.lensWide; camera.fov = state.lensWide ? 78 : 58; camera.updateProjectionMatrix(); }
+    if (e.code === 'KeyB') { state.lensWide = !state.lensWide; camera.fov = state.lensWide ? 78 : 60; camera.updateProjectionMatrix(); }
     if (e.code === 'KeyH') { state.hudHidden = !state.hudHidden; document.getElementById('studio-hud').style.opacity = state.hudHidden ? '0.15' : '1'; }
   }
 });
@@ -521,10 +527,10 @@ window.addEventListener('mousemove', e => {
   const dy = e.clientY - prevMouse.y;
   prevMouse = { x: e.clientX, y: e.clientY };
   state.cameraYaw -= dx * 0.0065;
-  state.cameraPitch = Math.max(0.08, Math.min(1.15, state.cameraPitch + dy * 0.0055));
+  state.cameraPitch = Math.max(0.05, Math.min(0.95, state.cameraPitch + dy * 0.0055));
 });
 canvas.addEventListener('wheel', e => {
-  state.cameraDist = Math.max(4.5, Math.min(22, state.cameraDist + e.deltaY * 0.008));
+  state.cameraDist = Math.max(4.5, Math.min(20, state.cameraDist + e.deltaY * 0.008));
 }, { passive: true });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -545,7 +551,7 @@ document.getElementById('btn-menu').addEventListener('click', () => document.get
 document.getElementById('btn-close-menu').addEventListener('click', () => document.getElementById('menu-modal').classList.add('hidden'));
 document.getElementById('btn-exp-down').addEventListener('click', () => { renderer.toneMappingExposure = Math.max(0.5, renderer.toneMappingExposure - 0.15); });
 document.getElementById('btn-exp-up').addEventListener('click', () => { renderer.toneMappingExposure = Math.min(2.2, renderer.toneMappingExposure + 0.15); });
-document.getElementById('btn-lens').addEventListener('click', () => { state.lensWide = !state.lensWide; camera.fov = state.lensWide ? 78 : 58; camera.updateProjectionMatrix(); });
+document.getElementById('btn-lens').addEventListener('click', () => { state.lensWide = !state.lensWide; camera.fov = state.lensWide ? 78 : 60; camera.updateProjectionMatrix(); });
 document.getElementById('btn-hide-hud').addEventListener('click', () => { state.hudHidden = !state.hudHidden; document.getElementById('studio-hud').style.opacity = state.hudHidden ? '0.15' : '1'; });
 document.getElementById('btn-save-png').addEventListener('click', () => {
   const link = document.createElement('a');
@@ -665,7 +671,7 @@ function animate() {
   }
 
   relicOrb.rotation.y += dt * 1.8;
-  relicOrb.position.y = 2.1 + Math.sin(elapsed * 3) * 0.18;
+  relicOrb.position.y = 2.3 + Math.sin(elapsed * 3) * 0.18;
   puzzleNodes.forEach(n => { n.mesh.rotation.y += dt * 1.4; n.mesh.rotation.x += dt * 0.7; });
 
   const activeRig = heroRigs[state.activeHero];
@@ -674,8 +680,8 @@ function animate() {
   if (state.cutsceneActive) {
     state.cutsceneTimer -= dt;
     const camAng = elapsed * 0.45;
-    camera.position.lerp(new THREE.Vector3(p.x + Math.cos(camAng) * 8.5, p.y + 3.6, p.z + Math.sin(camAng) * 8.5), 4 * dt);
-    camera.lookAt(p.x, p.y + 1.6, p.z);
+    camera.position.lerp(new THREE.Vector3(p.x + Math.cos(camAng) * 8.5, p.y + 3.2, p.z + Math.sin(camAng) * 8.5), 4 * dt);
+    camera.lookAt(p.x, p.y + 2.0, p.z);
     if (state.cutsceneTimer <= 0) endCutscene();
   } else if (state.studioMode) {
     const spd = (keys['ShiftLeft'] ? 28 : 12) * dt;
@@ -692,112 +698,4 @@ function animate() {
   } else {
     const hero = HEROES[state.activeHero];
     const moveVec = new THREE.Vector3();
-    const fwd = new THREE.Vector3(-Math.sin(state.cameraYaw), 0, -Math.cos(state.cameraYaw));
-    const right = new THREE.Vector3(Math.cos(state.cameraYaw), 0, -Math.sin(state.cameraYaw));
-    if (keys['KeyW'] || keys['ArrowUp']) moveVec.add(fwd);
-    if (keys['KeyS'] || keys['ArrowDown']) moveVec.sub(fwd);
-    if (keys['KeyD'] || keys['ArrowRight']) moveVec.add(right);
-    if (keys['KeyA'] || keys['ArrowLeft']) moveVec.sub(right);
-
-    const moving = moveVec.lengthSq() > 0.001;
-    if (moving) {
-      moveVec.normalize();
-      p.addScaledVector(moveVec, hero.speed * dt);
-      const targetYaw = Math.atan2(moveVec.x, moveVec.z);
-      activeRig.root.rotation.y = THREE.MathUtils.damp(activeRig.root.rotation.y, targetYaw, 10, dt);
-    }
-
-    if (keys['Space']) {
-      if (hero.canFly) {
-        p.y = Math.min(24, p.y + 12 * dt);
-        state.velY = 0;
-      } else if (state.grounded) {
-        state.velY = 11.5;
-        state.grounded = false;
-      }
-    } else if (!hero.canFly || p.y > 0) {
-      state.velY -= 26 * dt;
-      p.y += state.velY * dt;
-      if (p.y <= 0) { p.y = 0; state.velY = 0; state.grounded = true; }
-    }
-
-    const rad = Math.hypot(p.x, p.z);
-    if (rad > 78) { p.x *= 78 / rad; p.z *= 78 / rad; }
-
-    const stride = moving ? Math.sin(elapsed * 11) * 0.65 : 0;
-    activeRig.leftLegPivot.rotation.x = THREE.MathUtils.damp(activeRig.leftLegPivot.rotation.x, stride, 10, dt);
-    activeRig.rightLegPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightLegPivot.rotation.x, -stride, 10, dt);
-
-    if (state.reloadAnimTimer > 0) {
-      state.reloadAnimTimer = Math.max(0, state.reloadAnimTimer - dt);
-      const drawAngle = state.reloadAnimTimer > 0.32 ? -2.4 : -1.35;
-      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, drawAngle, 14, dt);
-    } else if (state.attackAnimTimer > 0) {
-      state.attackAnimTimer = Math.max(0, state.attackAnimTimer - dt);
-      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, -1.45, 16, dt);
-    } else {
-      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, stride * 0.6, 10, dt);
-    }
-    activeRig.leftArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.leftArmPivot.rotation.x, -stride * 0.6, 10, dt);
-
-    heroRigs.forEach((rig, i) => {
-      if (i === state.activeHero || !rig.root.visible) return;
-      const offsetAng = (i / 6) * Math.PI * 2 + elapsed * 0.25;
-      const tx = p.x + Math.cos(offsetAng) * 4.5;
-      const tz = p.z + Math.sin(offsetAng) * 4.5;
-      rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, tx, 2.5, dt);
-      rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, tz, 2.5, dt);
-      rig.root.lookAt(p.x, rig.root.position.y, p.z);
-    });
-
-    const camX = p.x + Math.sin(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
-    const camY = p.y + 1.8 + Math.sin(state.cameraPitch) * state.cameraDist;
-    const camZ = p.z + Math.cos(state.cameraYaw) * Math.cos(state.cameraPitch) * state.cameraDist;
-    camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, 10 * dt));
-    camera.lookAt(p.x, p.y + 1.6, p.z);
-  }
-
-  for (let i = projectiles.length - 1; i >= 0; i--) {
-    const pr = projectiles[i];
-    pr.life -= dt;
-    pr.mesh.position.addScaledVector(pr.vel, dt);
-    let hit = false;
-    for (let j = enemies.length - 1; j >= 0; j--) {
-      if (enemies[j].mesh.position.distanceTo(pr.mesh.position) < (enemies[j].isBoss ? 2.4 : 1.3)) {
-        damageEnemy(j, pr.dmg);
-        hit = true;
-        break;
-      }
-    }
-    if (hit || pr.life <= 0) { scene.remove(pr.mesh); projectiles.splice(i, 1); }
-  }
-
-  enemies.forEach(e => {
-    const dir = new THREE.Vector3().subVectors(p, e.mesh.position);
-    dir.y = 0;
-    if (dir.length() > 1.8) {
-      dir.normalize();
-      e.mesh.position.addScaledVector(dir, e.speed * dt);
-    }
-  });
-
-  const nearInteractable =
-    puzzleNodes.some(n => !n.solved && n.mesh.position.distanceTo(p) < 4.5) ||
-    (!state.chapterRelicTaken && relicPedestal.position.distanceTo(p) < 4.5) ||
-    p.distanceTo(new THREE.Vector3(0, 0, -56)) < 6.5;
-  document.getElementById('interact-prompt').classList.toggle('hidden', !nearInteractable);
-
-  drawRadar();
-  if (composer) composer.render();
-  else renderer.render(scene, camera);
-}
-
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  if (composer) composer.setSize(window.innerWidth, window.innerHeight);
-});
-
-setupChapter(0, false);
-animate();
+    const fwd = new THREE.
