@@ -142,7 +142,7 @@ function applyQuality(mode) {
 }
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x131b36, 0.0055);
+scene.fog = new THREE.FogExp2(0x070b19, 0.0042);
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 650);
 const world = buildSculptedCitadel(scene, renderer);
@@ -153,13 +153,13 @@ let bloomPass = null;
 try {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.65, 0.82);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.52, 0.65, 0.84);
   composer.addPass(bloomPass);
 } catch { composer = null; }
 
 const heroRigs = HEROES.map((h, idx) => {
   const rig = buildSculptedHeroRig(h);
-  rig.root.position.set((idx - 2.5) * 2.6, 0, 16);
+  rig.root.position.set((idx - 2.5) * 2.8, 0, 16);
   scene.add(rig.root);
   return rig;
 });
@@ -198,9 +198,9 @@ const projectiles = [];
 
 const relicPedestal = new THREE.Group();
 relicPedestal.position.set(0, 0, -26);
-const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.0, 1.2, 20), new THREE.MeshPhysicalMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.2 }));
+const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.0, 1.2, 24), new THREE.MeshPhysicalMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.2 }));
 pedBase.position.y = 0.6;
-const relicOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 1), new THREE.MeshBasicMaterial({ color: 0xf5c451 }));
+const relicOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 2), new THREE.MeshBasicMaterial({ color: 0xf5c451 }));
 relicOrb.position.y = 2.3;
 relicPedestal.add(pedBase, relicOrb);
 scene.add(relicPedestal);
@@ -208,29 +208,29 @@ scene.add(relicPedestal);
 function spawnWave(count, isBoss = false) {
   for (let i = 0; i < count; i++) {
     const isBossUnit = isBoss && i === 0;
-    const scale = isBossUnit ? 2.2 : 1.0;
+    const scale = isBossUnit ? 2.1 : 1.0;
     const enemyGroup = new THREE.Group();
     const armorMat = new THREE.MeshPhysicalMaterial({
-      color: isBossUnit ? 0x14532d : 0x3b0764,
+      color: isBossUnit ? 0x14532d : 0x1e1b4b,
       emissive: isBossUnit ? 0xef4444 : 0x9333ea,
-      emissiveIntensity: 0.55,
-      metalness: 0.85,
-      roughness: 0.2
+      emissiveIntensity: 0.6,
+      metalness: 0.9,
+      roughness: 0.16
     });
-    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.95 * scale, 1.15 * scale, 0.58 * scale), armorMat);
-    chest.position.y = 1.45 * scale;
-    const helm = new THREE.Mesh(new THREE.OctahedronGeometry(0.36 * scale, 0), armorMat);
-    helm.position.y = 2.28 * scale;
-    const horns = new THREE.Mesh(new THREE.TorusGeometry(0.42 * scale, 0.06 * scale, 6, 16, Math.PI), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-    horns.position.set(0, 2.45 * scale, 0);
-    horns.rotation.z = Math.PI;
-    enemyGroup.add(chest, helm, horns);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.46 * scale, 0.3 * scale, 1.15 * scale, 18), armorMat);
+    torso.position.y = 1.45 * scale;
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.28 * scale, 18, 18), armorMat);
+    helm.position.y = 2.25 * scale;
+    const crown = new THREE.Mesh(new THREE.TorusGeometry(0.36 * scale, 0.05 * scale, 8, 20, Math.PI), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    crown.position.set(0, 2.42 * scale, 0);
+    crown.rotation.z = Math.PI;
+    enemyGroup.add(torso, helm, crown);
 
-    const ang = Math.random() * Math.PI * 2;
-    const dist = 24 + Math.random() * 22;
-    enemyGroup.position.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist - 10);
+    const ang = (i / Math.max(1, count)) * Math.PI * 1.4 - Math.PI * 0.7;
+    const dist = 34 + Math.random() * 16;
+    enemyGroup.position.set(Math.sin(ang) * dist, 0, -Math.cos(ang) * dist - 6);
     scene.add(enemyGroup);
-    enemies.push({ mesh: enemyGroup, hp: isBossUnit ? 320 : 55, maxHp: isBossUnit ? 320 : 55, isBoss: isBossUnit, speed: isBossUnit ? 5.2 : 6.4 });
+    enemies.push({ mesh: enemyGroup, hp: isBossUnit ? 320 : 55, maxHp: isBossUnit ? 320 : 55, isBoss: isBossUnit, speed: isBossUnit ? 4.4 : 5.2 });
   }
 }
 
@@ -265,10 +265,10 @@ function setupChapter(idx, endless = false) {
   if (idx === 5 && !state.runeAscended) {
     if (state.activeHero === 1) switchHero(0);
     heroRigs[1].root.visible = false;
-    spawnWave(9, true);
+    spawnWave(8, true);
   } else {
     heroRigs[1].root.visible = true;
-    spawnWave(endless ? 10 : 5 + idx, idx === 4 || idx === 5);
+    spawnWave(endless ? 10 : 4 + idx, idx === 4 || idx === 5);
   }
 
   const ch = CHAPTERS[idx];
@@ -309,7 +309,7 @@ function triggerThundraxRuneAscension() {
   sfx.playUltimate();
 
   heroRigs.forEach(rig => {
-    rig.runeHalo.visible = true;
+    if (rig.runeHalo) rig.runeHalo.visible = true;
     rig.trimMat.color.setHex(0xfde047);
     rig.trimMat.emissive.setHex(0xf59e0b);
     rig.trimMat.emissiveIntensity = 0.95;
@@ -730,27 +730,23 @@ function animate() {
     const rad = Math.hypot(p.x, p.z);
     if (rad > 78) { p.x *= 78 / rad; p.z *= 78 / rad; }
 
-    const stride = moving ? Math.sin(elapsed * 11) * 0.65 : 0;
-    activeRig.leftLegPivot.rotation.x = THREE.MathUtils.damp(activeRig.leftLegPivot.rotation.x, stride, 10, dt);
-    activeRig.rightLegPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightLegPivot.rotation.x, -stride, 10, dt);
-
-    if (state.reloadAnimTimer > 0) {
-      state.reloadAnimTimer = Math.max(0, state.reloadAnimTimer - dt);
-      const drawAngle = state.reloadAnimTimer > 0.32 ? -2.4 : -1.35;
-      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, drawAngle, 14, dt);
-    } else if (state.attackAnimTimer > 0) {
-      state.attackAnimTimer = Math.max(0, state.attackAnimTimer - dt);
-      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, -1.45, 16, dt);
-    } else {
-      activeRig.rightArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.rightArmPivot.rotation.x, stride * 0.6, 10, dt);
+    if (activeRig.mixer) {
+      activeRig.mixer.update(dt);
+      if (moving && activeRig.runAction && !activeRig.runAction.isRunning()) {
+        activeRig.idleAction?.fadeOut(0.2);
+        activeRig.runAction.reset().fadeIn(0.2).play();
+      } else if (!moving && activeRig.idleAction && !activeRig.idleAction.isRunning()) {
+        activeRig.runAction?.fadeOut(0.2);
+        activeRig.idleAction.reset().fadeIn(0.2).play();
+      }
     }
-    activeRig.leftArmPivot.rotation.x = THREE.MathUtils.damp(activeRig.leftArmPivot.rotation.x, -stride * 0.6, 10, dt);
 
     heroRigs.forEach((rig, i) => {
       if (i === state.activeHero || !rig.root.visible) return;
+      if (rig.mixer) rig.mixer.update(dt);
       const offsetAng = (i / 6) * Math.PI * 2 + elapsed * 0.25;
-      const tx = p.x + Math.cos(offsetAng) * 4.8;
-      const tz = p.z + Math.sin(offsetAng) * 4.8;
+      const tx = p.x + Math.cos(offsetAng) * 5.2;
+      const tz = p.z + Math.sin(offsetAng) * 5.2;
       rig.root.position.x = THREE.MathUtils.damp(rig.root.position.x, tx, 2.5, dt);
       rig.root.position.z = THREE.MathUtils.damp(rig.root.position.z, tz, 2.5, dt);
       rig.root.lookAt(p.x, rig.root.position.y, p.z);
