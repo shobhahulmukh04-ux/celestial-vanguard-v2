@@ -46,10 +46,10 @@ export function createTwilightSkyDome() {
     depthWrite: false,
     uniforms: {
       uTime: { value: 0 },
-      uZenith: { value: new THREE.Color(0x030612) },
-      uMidSky: { value: new THREE.Color(0x0d1b3e) },
-      uHorizon: { value: new THREE.Color(0x1e2952) },
-      uSunGlow: { value: new THREE.Color(0xf59e0b) },
+      uZenith: { value: new THREE.Color(0x34394b) },
+      uMidSky: { value: new THREE.Color(0x737687) },
+      uHorizon: { value: new THREE.Color(0xb18a91) },
+      uSunGlow: { value: new THREE.Color(0xff956e) },
       uStormMix: { value: 0.0 }
     },
     vertexShader: `
@@ -88,19 +88,24 @@ export function createTwilightSkyDome() {
         vec3 sky = mix(uHorizon, uMidSky, smoothstep(0.0, 0.35, h));
         sky = mix(sky, uZenith, smoothstep(0.3, 0.9, h));
 
-        vec3 sunDir = normalize(vec3(0.38, 0.16, -0.91));
-        float sunAmt = max(dot(dir, sunDir), 0.0);
-        sky += uSunGlow * pow(sunAmt, 14.0) * 0.85;
-        sky += vec3(1.0, 0.95, 0.8) * smoothstep(0.9975, 0.9997, sunAmt) * 1.4;
+        vec2 cloudUv = dir.xz / max(h + 0.12, 0.12);
+        float cloudA = noise(cloudUv * 3.4 + vec2(uTime * 0.004, 0.0));
+        float cloudB = noise(cloudUv * 7.0 + vec2(-uTime * 0.007, uTime * 0.003));
+        float cloud = smoothstep(0.38, 0.76, cloudA * 0.68 + cloudB * 0.32);
+        float horizonCloud = (1.0 - smoothstep(0.13, 0.56, h)) * cloud;
+        sky = mix(sky, vec3(0.25, 0.27, 0.34), horizonCloud * (0.45 + uStormMix * 0.34));
 
-        float aurora = noise(dir.xz * 3.5 + vec2(uTime * 0.02, -uTime * 0.015));
-        sky += vec3(0.08, 0.32, 0.58) * aurora * smoothstep(0.15, 0.75, h) * 0.42;
+        vec3 sunDir = normalize(vec3(0.38, 0.12, -0.91));
+        float sunAmt = max(dot(dir, sunDir), 0.0);
+        sky += uSunGlow * pow(sunAmt, 11.0) * 0.62;
+        sky += vec3(1.0, 0.78, 0.62) * smoothstep(0.997, 0.9995, sunAmt) * 0.82;
+        sky += vec3(0.12, 0.27, 0.29) * smoothstep(0.1, 0.65, h) * 0.12;
 
         vec2 starCell = floor(dir.xz * 280.0 + dir.y * 160.0);
         float starSeed = hash(starCell);
-        float star = smoothstep(0.994, 0.9995, starSeed);
+        float star = smoothstep(0.999, 0.9998, starSeed);
         float twinkle = 0.58 + 0.42 * sin(uTime * (1.2 + starSeed * 3.4) + starSeed * 31.0);
-        sky += vec3(0.95, 0.97, 1.0) * star * twinkle * smoothstep(0.18, 0.85, h);
+        sky += vec3(0.88, 0.93, 1.0) * star * twinkle * smoothstep(0.34, 0.85, h) * (1.0 - uStormMix);
 
         gl_FragColor = vec4(sky, 1.0);
       }
