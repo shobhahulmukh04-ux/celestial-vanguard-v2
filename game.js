@@ -113,7 +113,9 @@ const Security = {
 Object.defineProperty(window, 'coins', { get() { Security.triggerTamper(); return 0; }, set() { Security.triggerTamper(); } });
 
 const canvas = document.getElementById('game-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+const webgl2 = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+if (!webgl2) throw new Error('Celestial Vanguard requires a WebGL 2.0 context.');
+const renderer = new THREE.WebGLRenderer({ canvas, context: webgl2, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -280,23 +282,33 @@ function spawnWave(count, isBoss = false) {
       metalness: 0.9,
       roughness: 0.16
     });
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.46 * scale, 0.3 * scale, 1.15 * scale, 18), armorMat);
-    torso.position.y = 1.45 * scale;
-    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.28 * scale, 18, 18), armorMat);
+    const torsoShape = [new THREE.Vector2(0.3, -0.6), new THREE.Vector2(0.43, -0.42), new THREE.Vector2(0.36, -0.08), new THREE.Vector2(0.48, 0.24), new THREE.Vector2(0.4, 0.55), new THREE.Vector2(0.24, 0.64), new THREE.Vector2(0, 0.64)];
+    const torso = new THREE.Mesh(new THREE.LatheGeometry(torsoShape, 40), armorMat);
+    torso.position.y = 1.48 * scale; torso.scale.set(1, 1, 0.76);
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.28 * scale, 36, 28), armorMat);
     helm.position.y = 2.25 * scale;
     const crown = new THREE.Mesh(new THREE.TorusGeometry(0.36 * scale, 0.05 * scale, 8, 20, Math.PI), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
     crown.position.set(0, 2.42 * scale, 0);
     crown.rotation.z = Math.PI;
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.4 * scale, 0.075 * scale, 0.08 * scale), new THREE.MeshBasicMaterial({ color: 0xff234f }));
     visor.position.set(0, 2.25 * scale, 0.25 * scale);
-    const hornGeo = new THREE.ConeGeometry(0.12 * scale, 0.72 * scale, 8);
+    const hornGeo = new THREE.ConeGeometry(0.12 * scale, 0.72 * scale, 20);
     const hornMat = new THREE.MeshPhysicalMaterial({ color: 0x080b14, metalness: 0.78, roughness: 0.22 });
     const hornL = new THREE.Mesh(hornGeo, hornMat), hornR = new THREE.Mesh(hornGeo, hornMat);
     hornL.position.set(-0.22 * scale, 2.57 * scale, -0.02); hornR.position.set(0.22 * scale, 2.57 * scale, -0.02);
     hornL.rotation.z = 0.48; hornR.rotation.z = -0.48;
     const sword = new THREE.Mesh(new THREE.BoxGeometry(0.13 * scale, 1.5 * scale, 0.2 * scale), new THREE.MeshPhysicalMaterial({ color: 0x6d1230, emissive: 0xb11239, emissiveIntensity: 2.2, metalness: 0.74, roughness: 0.18 }));
     sword.position.set(0.58 * scale, 1.15 * scale, 0.25 * scale); sword.rotation.z = -0.34;
-    enemyGroup.add(torso, helm, crown, visor, hornL, hornR, sword);
+    const enemyParts = [torso, helm, crown, visor, hornL, hornR, sword];
+    for (const side of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.31 * scale, 32, 24), armorMat);
+      pauldron.scale.set(1.12, 0.86, 0.9); pauldron.position.set(side * 0.52 * scale, 1.91 * scale, 0); enemyParts.push(pauldron);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.13 * scale, 0.36 * scale, 7, 24), armorMat);
+      arm.position.set(side * 0.58 * scale, 1.43 * scale, 0); arm.rotation.z = -side * 0.11; enemyParts.push(arm);
+      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.155 * scale, 0.48 * scale, 7, 24), armorMat);
+      leg.position.set(side * 0.22 * scale, 0.56 * scale, 0); enemyParts.push(leg);
+    }
+    enemyGroup.add(...enemyParts);
 
     const ang = (i / Math.max(1, count)) * Math.PI * 1.4 - Math.PI * 0.7;
     const dist = 34 + Math.random() * 16;
