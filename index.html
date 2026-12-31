@@ -194,7 +194,22 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js"></script>
+  <div id="startup-error" class="startup-error hidden" role="alert">
+    <strong>GAME STARTUP ERROR</strong>
+    <span id="startup-error-text">The renderer could not start.</span>
+  </div>
+  <script type="module">
+    const errorPanel = document.getElementById('startup-error');
+    const errorText = document.getElementById('startup-error-text');
+    const reportStartupError = error => {
+      const message = error?.stack || error?.message || String(error || 'Unknown startup error');
+      errorText.textContent = message.slice(0, 360);
+      errorPanel.classList.remove('hidden');
+    };
+    window.addEventListener('error', event => reportStartupError(event.error || event.message));
+    window.addEventListener('unhandledrejection', event => reportStartupError(event.reason));
+    import('./game.js').then(() => { document.documentElement.dataset.gameReady = 'true'; }).catch(reportStartupError);
+  </script>
 </body>
 </html>
 
