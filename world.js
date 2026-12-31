@@ -3,6 +3,14 @@ import { createTwilightSkyDome, createSparkPortalMaterial, createStarConduitBeam
 
 let heroSurfaceMaps = null;
 
+function enableAOUV(object) {
+  object.traverse(node => {
+    if (node.isMesh && node.geometry?.attributes?.uv && !node.geometry.attributes.uv2) {
+      node.geometry.setAttribute('uv2', node.geometry.attributes.uv.clone());
+    }
+  });
+}
+
 function createBrushedArmorMap() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 512;
@@ -29,7 +37,7 @@ function capsule(radius, length, material, radialSegments = 32) {
 }
 
 export function createMarblePBRTextures() {
-  const size = 512;
+  const size = 1024;
   const diffCanvas = document.createElement('canvas');
   diffCanvas.width = diffCanvas.height = size;
   const dCtx = diffCanvas.getContext('2d');
@@ -76,6 +84,22 @@ export function createMarblePBRTextures() {
     rCtx.fillRect(x, y, 1 + Math.random() * 3, 1 + Math.random() * 3);
   }
 
+  const aoCanvas = document.createElement('canvas');
+  aoCanvas.width = aoCanvas.height = size;
+  const aoCtx = aoCanvas.getContext('2d');
+  aoCtx.fillStyle = '#eeeeee'; aoCtx.fillRect(0, 0, size, size);
+  for (let i = 0; i <= size; i += 128) {
+    aoCtx.strokeStyle = 'rgba(8,12,20,0.38)'; aoCtx.lineWidth = 4;
+    aoCtx.beginPath(); aoCtx.moveTo(i, 0); aoCtx.lineTo(i, size); aoCtx.stroke();
+    aoCtx.beginPath(); aoCtx.moveTo(0, i); aoCtx.lineTo(size, i); aoCtx.stroke();
+    aoCtx.strokeStyle = 'rgba(255,255,255,0.24)'; aoCtx.lineWidth = 1;
+    aoCtx.beginPath(); aoCtx.moveTo(i + 3, 0); aoCtx.lineTo(i + 3, size); aoCtx.stroke();
+  }
+  for (let i = 0; i < 1200; i++) {
+    aoCtx.fillStyle = `rgba(18,22,32,${0.04 + Math.random() * 0.13})`;
+    aoCtx.fillRect(Math.random() * size, Math.random() * size, 1 + Math.random() * 3, 1 + Math.random() * 8);
+  }
+
   const bumpCanvas = document.createElement('canvas');
   bumpCanvas.width = bumpCanvas.height = size;
   const bCtx = bumpCanvas.getContext('2d');
@@ -99,6 +123,9 @@ export function createMarblePBRTextures() {
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(16, 16);
+  const aoMap = new THREE.CanvasTexture(aoCanvas);
+  aoMap.wrapS = aoMap.wrapT = THREE.RepeatWrapping;
+  aoMap.repeat.set(16, 16);
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
   bumpMap.repeat.set(16, 16);
@@ -127,7 +154,7 @@ export function createMarblePBRTextures() {
   armorMap.colorSpace = THREE.SRGBColorSpace; armorMap.wrapS = armorMap.wrapT = THREE.RepeatWrapping;
   armorMap.repeat.set(2, 3);
 
-  return { map, roughnessMap, bumpMap, normalMap, armorMap };
+  return { map, roughnessMap, bumpMap, normalMap, aoMap, armorMap };
 }
 
 export function buildSculptedCitadel(scene, renderer) {
@@ -135,6 +162,7 @@ export function buildSculptedCitadel(scene, renderer) {
   const skyDome = createTwilightSkyDome();
   scene.add(skyDome);
 
+  let environmentTarget = null;
   try {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
@@ -144,7 +172,8 @@ export function buildSculptedCitadel(scene, renderer) {
     const rimOrb = new THREE.Mesh(new THREE.SphereGeometry(10, 16, 16), new THREE.MeshBasicMaterial({ color: 0x38d9f5 }));
     rimOrb.position.set(-25, 18, 25);
     envScene.add(keyOrb, rimOrb);
-    scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+    environmentTarget = pmrem.fromScene(envScene, 0.04);
+    scene.environment = environmentTarget.texture;
     pmrem.dispose();
   } catch {}
 
@@ -169,8 +198,8 @@ export function buildSculptedCitadel(scene, renderer) {
   rimLight.position.set(-38, 24, 38);
   scene.add(rimLight);
 
-  const { map, roughnessMap, bumpMap, normalMap, armorMap } = createMarblePBRTextures();
-  heroSurfaceMaps = { bumpMap, normalMap, roughnessMap, armorMap };
+  const { map, roughnessMap, bumpMap, normalMap, aoMap, armorMap } = createMarblePBRTextures();
+  heroSurfaceMaps = { bumpMap, normalMap, roughnessMap, aoMap, armorMap };
   const floorMat = new THREE.MeshPhysicalMaterial({
     map,
     bumpMap,
@@ -178,12 +207,15 @@ export function buildSculptedCitadel(scene, renderer) {
     normalMap,
     normalScale: new THREE.Vector2(0.42, 0.42),
     roughnessMap,
+    aoMap,
+    aoMapIntensity: 1.15,
     roughness: 0.14,
     metalness: 0.65,
     clearcoat: 1.0,
     clearcoatRoughness: 0.08
   });
-  const floor = new THREE.Mesh(new THREE.CylinderGeometry(86, 88, 2.4, 72), floorMat);
+  const floor = new THREE.Mesh(new THREE.CylinderGeometry(86, 88, 2.4, 96), floorMat);
+  enableAOUV(floor);
   floor.position.y = -1.2;
   floor.receiveShadow = true;
   scene.add(floor);
@@ -208,11 +240,12 @@ export function buildSculptedCitadel(scene, renderer) {
     new THREE.Vector2(1.85, 14.8),
     new THREE.Vector2(0.0, 14.8)
   ];
-  const colGeo = new THREE.LatheGeometry(colPoints, 32);
-  const colMat = new THREE.MeshPhysicalMaterial({ color: 0x1e293b, metalness: 0.82, roughness: 0.18, clearcoat: 0.9 });
+  const colGeo = new THREE.LatheGeometry(colPoints, 64);
+  colGeo.setAttribute('uv2', colGeo.attributes.uv.clone());
+  const colMat = new THREE.MeshPhysicalMaterial({ map, normalMap, normalScale: new THREE.Vector2(0.3, 0.3), roughnessMap, aoMap, aoMapIntensity: 1.2, color: 0x6b7e9b, metalness: 0.32, roughness: 0.22, clearcoat: 0.9, clearcoatRoughness: 0.12 });
   const runeRingMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
   const goldMat = new THREE.MeshPhysicalMaterial({ color: 0xe7b84b, metalness: 0.92, roughness: 0.18, clearcoat: 1 });
-  const islandMat = new THREE.MeshPhysicalMaterial({ color: 0x17233b, metalness: 0.28, roughness: 0.72, clearcoat: 0.45 });
+  const islandMat = new THREE.MeshPhysicalMaterial({ map, bumpMap, bumpScale: 0.08, normalMap, roughnessMap, aoMap, color: 0x687c9d, metalness: 0.22, roughness: 0.72, clearcoat: 0.45 });
   const waterMat = new THREE.MeshBasicMaterial({ color: 0x38d9f5, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false });
   const islands = [];
   const godRays = [];
@@ -234,7 +267,8 @@ export function buildSculptedCitadel(scene, renderer) {
     island.rotation.y = -a;
     const body = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 2.2, 6.5, 9, 3), islandMat);
     body.position.y = -3.3; body.rotation.y = 0.18; body.castShadow = true; body.receiveShadow = true; island.add(body);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 4.8, 1.1, 12), floorMat);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 4.8, 1.1, 32), floorMat);
+    enableAOUV(crown);
     crown.position.y = 0.2; crown.castShadow = true; island.add(crown);
     const spire = new THREE.Mesh(new THREE.ConeGeometry(1.05, 5.5, 6), new THREE.MeshPhysicalMaterial({ color: 0x4dbde1, emissive: 0x168aa8, emissiveIntensity: 1.6, metalness: 0.68, roughness: 0.16, transmission: 0.12 }));
     spire.position.set(0, 3.1, 0); spire.castShadow = true; island.add(spire);
@@ -338,6 +372,7 @@ export function buildSculptedCitadel(scene, renderer) {
 
   return {
     skyDome,
+    environmentTarget,
     sunLight,
     ambient,
     obstacles,
@@ -368,16 +403,19 @@ export function buildSculptedHeroRig(heroDef) {
     normalMap: heroSurfaceMaps?.normalMap,
     normalScale: new THREE.Vector2(0.22, 0.22),
     roughnessMap: heroSurfaceMaps?.roughnessMap,
+    aoMap: heroSurfaceMaps?.aoMap,
+    aoMapIntensity: 1.08,
     metalness: 0.92,
     roughness: 0.14,
     clearcoat: 1.0,
     clearcoatRoughness: 0.08
   });
-  const underSuitMat = new THREE.MeshStandardMaterial({ color: 0x0b101d, metalness: 0.75, roughness: 0.3 });
+  const underSuitMat = new THREE.MeshStandardMaterial({ color: 0x0b101d, metalness: 0.75, roughness: 0.3, aoMap: heroSurfaceMaps?.aoMap });
   const trimMat = new THREE.MeshPhysicalMaterial({
     color: heroDef.accent,
     map: heroSurfaceMaps?.armorMap,
     roughnessMap: heroSurfaceMaps?.roughnessMap,
+    aoMap: heroSurfaceMaps?.aoMap,
     bumpMap: heroSurfaceMaps?.bumpMap,
     bumpScale: 0.012,
     metalness: 0.95,
@@ -562,6 +600,7 @@ export function buildSculptedHeroRig(heroDef) {
   runeHalo.position.y = 0.06;
   runeHalo.visible = false;
   root.add(runeHalo);
+  enableAOUV(root);
 
   return {
     root,
