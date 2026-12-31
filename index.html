@@ -5,15 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CELESTIAL VANGUARD: Eclipse Convergence</title>
   <link rel="stylesheet" href="./style.css" />
-  <script type="importmap">
-  {
-    "imports": {
-                "three": "https://jsdelivr.net",
-      "three/addons/": "https://jsdelivr.net"
-
-
-    }
-  }
+   <script>
+    const base = ['https:/', 'cdn.jsdelivr.net', 'npm', 'three@0.170.0'].join('/');
+    const map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({
+      imports: {
+        'three': base + '/build/three.module.js',
+        'three/addons/': base + '/examples/jsm/'
+      }
+    });
+    document.head.appendChild(map);
   </script>
 </head>
 <body>
