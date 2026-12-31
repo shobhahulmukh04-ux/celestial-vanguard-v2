@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createTwilightSkyDome, createSparkPortalMaterial, createStarConduitBeamMaterial } from './shaders.js';
 
 export function createMarblePBRTextures() {
@@ -72,7 +71,7 @@ export function buildSculptedCitadel(scene, renderer) {
     pmrem.dispose();
   } catch {}
 
-  const ambient = new THREE.HemisphereLight(0x7dd3fc, 0x0f172a, 1.25);
+  const ambient = new THREE.HemisphereLight(0x7dd3fc, 0x0f172a, 1.3);
   scene.add(ambient);
 
   const sunLight = new THREE.DirectionalLight(0xffe4ad, 3.1);
@@ -214,9 +213,6 @@ export function buildSculptedCitadel(scene, renderer) {
   };
 }
 
-const gltfLoader = new GLTFLoader();
-const modelUrl = ['https:/', 'cdn.jsdelivr.net', 'npm', 'three@0.170.0', 'examples', 'models', 'gltf', 'Xbot.glb'].join('/');
-
 export function buildSculptedHeroRig(heroDef) {
   const root = new THREE.Group();
 
@@ -227,56 +223,138 @@ export function buildSculptedHeroRig(heroDef) {
     clearcoat: 1.0,
     clearcoatRoughness: 0.08
   });
+  const underSuitMat = new THREE.MeshStandardMaterial({ color: 0x0b101d, metalness: 0.75, roughness: 0.3 });
   const trimMat = new THREE.MeshPhysicalMaterial({
     color: heroDef.accent,
     metalness: 0.95,
     roughness: 0.1,
     emissive: heroDef.accent,
-    emissiveIntensity: 0.65
+    emissiveIntensity: 0.75
   });
 
+  // Sculpted Lathe Torso (Anatomical Chest + Tapered Waist)
+  const torsoProfile = [
+    new THREE.Vector2(0.0, 0.95),
+    new THREE.Vector2(0.28, 0.98),
+    new THREE.Vector2(0.25, 1.25),
+    new THREE.Vector2(0.42, 1.58),
+    new THREE.Vector2(0.45, 1.84),
+    new THREE.Vector2(0.24, 1.95),
+    new THREE.Vector2(0.0, 1.96)
+  ];
+  const torso = new THREE.Mesh(new THREE.LatheGeometry(torsoProfile, 28), armorMat);
+  torso.scale.set(1.18, 1.0, 0.74);
+  torso.castShadow = true;
+  root.add(torso);
+
+  // Glowing Reactor Core + Trim Collar + Spine Thruster
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 2), trimMat);
+  core.position.set(0, 1.66, 0.33);
+  const spineCore = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.65, 12), trimMat);
+  spineCore.position.set(0, 1.55, -0.32);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.038, 10, 24), trimMat);
+  collar.rotation.x = Math.PI / 2.2;
+  collar.position.set(0, 1.9, 0.02);
+  root.add(core, spineCore, collar);
+
+  // Curved Dome Shoulder Pauldrons
+  const pauldronGeo = new THREE.SphereGeometry(0.26, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  const leftPauldron = new THREE.Mesh(pauldronGeo, armorMat);
+  leftPauldron.position.set(-0.54, 1.84, 0);
+  leftPauldron.rotation.z = 0.42;
+  const rightPauldron = new THREE.Mesh(pauldronGeo, armorMat);
+  rightPauldron.position.set(0.54, 1.84, 0);
+  rightPauldron.rotation.z = -0.42;
+  root.add(leftPauldron, rightPauldron);
+
+  // Sculpted Helmet + Glowing Visor
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 24, 24), armorMat);
+  head.scale.set(0.92, 1.12, 1.04);
+  head.position.y = 2.24;
+  head.castShadow = true;
+  const visor = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.038, 10, 24, Math.PI * 0.8), trimMat);
+  visor.position.set(0, 2.24, 0.13);
+  visor.rotation.z = Math.PI * 0.1;
+  root.add(head, visor);
+
+  // Articulated Arms + Gauntlets
   const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.56, 1.8, 0);
+  const leftUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.36, 14), underSuitMat);
+  leftUpper.position.y = -0.18;
+  const leftGauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.4, 14), armorMat);
+  leftGauntlet.position.y = -0.54;
+  leftArmPivot.add(leftUpper, leftGauntlet);
+  root.add(leftArmPivot);
+
   const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.56, 1.8, 0);
+  const rightUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.36, 14), underSuitMat);
+  rightUpper.position.y = -0.18;
+  const rightGauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.4, 14), armorMat);
+  rightGauntlet.position.y = -0.54;
+  rightArmPivot.add(rightUpper, rightGauntlet);
+  root.add(rightArmPivot);
+
+  // Hero Signature Weapons
+  const weaponGroup = new THREE.Group();
+  weaponGroup.position.set(0, -0.74, 0.2);
+  if (heroDef.id === 'IGNIS') {
+    const rail = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.038, 10, 24), trimMat);
+    rail.rotation.x = Math.PI / 2;
+    weaponGroup.add(rail);
+  } else if (heroDef.id === 'THUNDRAX') {
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 2.2, 14), trimMat);
+    shaft.rotation.x = Math.PI / 2;
+    const blade = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.07, 12, 24, Math.PI * 1.2), trimMat);
+    blade.position.z = 0.92;
+    weaponGroup.add(shaft, blade);
+  } else if (heroDef.id === 'BASTION') {
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.07, 32), trimMat);
+    disc.rotation.x = Math.PI / 2;
+    weaponGroup.add(disc);
+  } else if (heroDef.id === 'KRONO') {
+    const clamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 2), trimMat);
+    weaponGroup.add(clamp);
+  } else if (heroDef.id === 'NYX') {
+    const tonfa = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.04, 10, 22, Math.PI), trimMat);
+    weaponGroup.add(tonfa);
+  } else if (heroDef.id === 'KESTREL') {
+    const bowArc = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.034, 10, 28, Math.PI * 0.92), trimMat);
+    bowArc.rotation.z = -Math.PI * 0.46;
+    leftArmPivot.add(bowArc);
+    bowArc.position.set(0, -0.68, 0.24);
+
+    const quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.8, 14), armorMat);
+    quiver.position.set(0.24, 1.65, -0.34);
+    quiver.rotation.z = -0.35;
+    root.add(quiver);
+
+    const arrow = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.94, 10), trimMat);
+    arrow.rotation.x = Math.PI / 2;
+    arrow.position.set(0, -0.65, 0.35);
+    weaponGroup.add(arrow);
+  }
+  rightArmPivot.add(weaponGroup);
+
+  // Sculpted Thighs + Armored Greaves/Boots
   const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.22, 0.96, 0);
+  const leftThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.46, 14), underSuitMat);
+  leftThigh.position.y = -0.23;
+  const leftGreave = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.5, 14), armorMat);
+  leftGreave.position.y = -0.7;
+  leftLegPivot.add(leftThigh, leftGreave);
+  root.add(leftLegPivot);
+
   const rightLegPivot = new THREE.Group();
-
-  const rigObj = {
-    root,
-    armorMat,
-    trimMat,
-    leftArmPivot,
-    rightArmPivot,
-    leftLegPivot,
-    rightLegPivot,
-    mixer: null,
-    idleAction: null,
-    runAction: null,
-    runeHalo: null
-  };
-
-  gltfLoader.load(modelUrl, (gltf) => {
-    const model = gltf.scene;
-    model.scale.set(1.45, 1.45, 1.45);
-    model.traverse((child) => {
-      if (child.isMesh) {
-        child.castShadow = true;
-        child.receiveShadow = true;
-        if (/surface/i.test(child.name)) child.material = armorMat;
-        else child.material = trimMat;
-      }
-    });
-    root.add(model);
-
-    if (gltf.animations && gltf.animations.length) {
-      const mixer = new THREE.AnimationMixer(model);
-      const idleClip = gltf.animations.find(c => /idle/i.test(c.name)) || gltf.animations[0];
-      const runClip = gltf.animations.find(c => /run/i.test(c.name)) || gltf.animations[1] || idleClip;
-      rigObj.mixer = mixer;
-      rigObj.idleAction = mixer.clipAction(idleClip);
-      rigObj.runAction = mixer.clipAction(runClip);
-      rigObj.idleAction.play();
-    }
-  });
+  rightLegPivot.position.set(0.22, 0.96, 0);
+  const rightThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.46, 14), underSuitMat);
+  rightThigh.position.y = -0.23;
+  const rightGreave = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.11, 0.5, 14), armorMat);
+  rightGreave.position.y = -0.7;
+  rightLegPivot.add(rightThigh, rightGreave);
+  root.add(rightLegPivot);
 
   const runeHalo = new THREE.Mesh(
     new THREE.TorusGeometry(0.95, 0.035, 10, 36),
@@ -286,7 +364,18 @@ export function buildSculptedHeroRig(heroDef) {
   runeHalo.position.y = 0.06;
   runeHalo.visible = false;
   root.add(runeHalo);
-  rigObj.runeHalo = runeHalo;
 
-  return rigObj;
+  return {
+    root,
+    torso,
+    head,
+    core,
+    armorMat,
+    trimMat,
+    leftArmPivot,
+    rightArmPivot,
+    leftLegPivot,
+    rightLegPivot,
+    runeHalo
+  };
 }
