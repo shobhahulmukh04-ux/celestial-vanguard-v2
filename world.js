@@ -199,6 +199,8 @@ export function buildSculptedCitadel(scene, renderer) {
   scene.add(rimLight);
 
   const { map, roughnessMap, bumpMap, normalMap, aoMap, armorMap } = createMarblePBRTextures();
+  const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 12);
+  [map, roughnessMap, bumpMap, normalMap, aoMap, armorMap].forEach(texture => { texture.anisotropy = anisotropy; texture.needsUpdate = true; });
   heroSurfaceMaps = { bumpMap, normalMap, roughnessMap, aoMap, armorMap };
   const floorMat = new THREE.MeshPhysicalMaterial({
     map,
@@ -246,7 +248,21 @@ export function buildSculptedCitadel(scene, renderer) {
   const runeRingMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
   const goldMat = new THREE.MeshPhysicalMaterial({ color: 0xe7b84b, metalness: 0.92, roughness: 0.18, clearcoat: 1 });
   const islandMat = new THREE.MeshPhysicalMaterial({ map, bumpMap, bumpScale: 0.08, normalMap, roughnessMap, aoMap, color: 0x687c9d, metalness: 0.22, roughness: 0.72, clearcoat: 0.45 });
-  const waterMat = new THREE.MeshBasicMaterial({ color: 0x38d9f5, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false });
+  const waterMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } }, transparent: true, side: THREE.DoubleSide,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform float uTime; varying vec2 vUv;
+      void main(){
+        float flow=0.5+0.5*sin(vUv.y*58.0-uTime*4.2+sin(vUv.x*22.0+uTime));
+        float edge=smoothstep(0.0,0.18,vUv.x)*(1.0-smoothstep(0.82,1.0,vUv.x));
+        float alpha=edge*(0.14+flow*0.58);
+        vec3 water=mix(vec3(0.04,0.43,0.66),vec3(0.76,0.97,1.0),pow(flow,5.0));
+        gl_FragColor=vec4(water,alpha);
+      }
+    `
+  });
   const islands = [];
   const godRays = [];
   for (let i = 0; i < 7; i++) {
@@ -572,24 +588,32 @@ export function buildSculptedHeroRig(heroDef) {
   // Sculpted Thighs + Armored Greaves/Boots
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(-0.22, 0.96, 0);
-  const leftThigh = capsule(0.16, 0.38, underSuitMat);
-  leftThigh.position.y = -0.25;
-  const leftGreave = capsule(0.15, 0.42, armorMat);
-  leftGreave.position.set(0, -0.71, 0.02);
-  const leftKnee = new THREE.Mesh(new THREE.SphereGeometry(0.155, 28, 20), armorMat);
-  leftKnee.scale.set(0.9, 0.72, 0.72); leftKnee.position.set(0, -0.47, 0.11);
-  leftLegPivot.add(leftThigh, leftGreave, leftKnee);
+  const leftThigh = capsule(0.155, 0.32, underSuitMat, 36);
+  leftThigh.position.y = -0.22;
+  const leftKneePivot = new THREE.Group(); leftKneePivot.position.set(0, -0.43, 0);
+  const leftKnee = new THREE.Mesh(new THREE.SphereGeometry(0.155, 36, 28), armorMat);
+  leftKnee.scale.set(0.92, 0.78, 0.84); leftKnee.position.set(0, 0.02, 0.105);
+  const leftGreave = capsule(0.145, 0.34, armorMat, 36);
+  leftGreave.position.set(0, -0.27, 0.015);
+  const leftBoot = new THREE.Mesh(new THREE.SphereGeometry(0.18, 32, 24), armorMat);
+  leftBoot.scale.set(0.92, 0.62, 1.5); leftBoot.position.set(0, -0.39, 0.095);
+  leftKneePivot.add(leftKnee, leftGreave, leftBoot);
+  leftLegPivot.add(leftThigh, leftKneePivot);
   root.add(leftLegPivot);
 
   const rightLegPivot = new THREE.Group();
   rightLegPivot.position.set(0.22, 0.96, 0);
-  const rightThigh = capsule(0.16, 0.38, underSuitMat);
-  rightThigh.position.y = -0.25;
-  const rightGreave = capsule(0.15, 0.42, armorMat);
-  rightGreave.position.set(0, -0.71, 0.02);
-  const rightKnee = new THREE.Mesh(new THREE.SphereGeometry(0.155, 28, 20), armorMat);
-  rightKnee.scale.set(0.9, 0.72, 0.72); rightKnee.position.set(0, -0.47, 0.11);
-  rightLegPivot.add(rightThigh, rightGreave, rightKnee);
+  const rightThigh = capsule(0.155, 0.32, underSuitMat, 36);
+  rightThigh.position.y = -0.22;
+  const rightKneePivot = new THREE.Group(); rightKneePivot.position.set(0, -0.43, 0);
+  const rightKnee = new THREE.Mesh(new THREE.SphereGeometry(0.155, 36, 28), armorMat);
+  rightKnee.scale.set(0.92, 0.78, 0.84); rightKnee.position.set(0, 0.02, 0.105);
+  const rightGreave = capsule(0.145, 0.34, armorMat, 36);
+  rightGreave.position.set(0, -0.27, 0.015);
+  const rightBoot = new THREE.Mesh(new THREE.SphereGeometry(0.18, 32, 24), armorMat);
+  rightBoot.scale.set(0.92, 0.62, 1.5); rightBoot.position.set(0, -0.39, 0.095);
+  rightKneePivot.add(rightKnee, rightGreave, rightBoot);
+  rightLegPivot.add(rightThigh, rightKneePivot);
   root.add(rightLegPivot);
 
   const runeHalo = new THREE.Mesh(
@@ -616,6 +640,8 @@ export function buildSculptedHeroRig(heroDef) {
     wings,
     leftLegPivot,
     rightLegPivot,
+    leftKneePivot,
+    rightKneePivot,
     runeHalo
   };
 }
