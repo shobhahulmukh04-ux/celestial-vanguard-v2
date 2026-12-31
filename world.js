@@ -1,6 +1,26 @@
 import * as THREE from 'three';
 import { createTwilightSkyDome, createSparkPortalMaterial, createStarConduitBeamMaterial } from './shaders.js';
 
+let heroSurfaceMaps = null;
+
+function createBrushedArmorMap() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createLinearGradient(0, 0, 512, 0);
+  gradient.addColorStop(0, '#818991'); gradient.addColorStop(0.5, '#d5d9de'); gradient.addColorStop(1, '#68717b');
+  ctx.fillStyle = gradient; ctx.fillRect(0, 0, 512, 512);
+  for (let y = 0; y < 512; y += 2) {
+    ctx.fillStyle = `rgba(255,255,255,${0.025 + Math.random() * 0.07})`;
+    ctx.fillRect(0, y, 512, 1);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2, 3);
+  return texture;
+}
+
 export function createMarblePBRTextures() {
   const size = 512;
   const diffCanvas = document.createElement('canvas');
@@ -40,6 +60,29 @@ export function createMarblePBRTextures() {
   const rCtx = roughCanvas.getContext('2d');
   rCtx.fillStyle = '#1c1c1c';
   rCtx.fillRect(0, 0, size, size);
+  // Layered fine veining gives the polished stone readable micro relief without image assets.
+  for (let i = 0; i < 1800; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const shade = 105 + Math.floor(Math.random() * 115);
+    rCtx.fillStyle = `rgba(${shade},${shade},${shade},${0.08 + Math.random() * 0.2})`;
+    rCtx.fillRect(x, y, 1 + Math.random() * 3, 1 + Math.random() * 3);
+  }
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d');
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 85; i++) {
+    bCtx.strokeStyle = `rgba(${Math.random() > 0.5 ? 235 : 25},${Math.random() > 0.5 ? 235 : 25},${Math.random() > 0.5 ? 235 : 25},0.2)`;
+    bCtx.lineWidth = 1 + Math.random() * 2;
+    bCtx.beginPath();
+    let x = Math.random() * size, y = Math.random() * size;
+    bCtx.moveTo(x, y);
+    for (let s = 0; s < 7; s++) { x += (Math.random() - 0.5) * 70; y += (Math.random() - 0.5) * 70; bCtx.lineTo(x, y); }
+    bCtx.stroke();
+  }
 
   const map = new THREE.CanvasTexture(diffCanvas);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -49,12 +92,39 @@ export function createMarblePBRTextures() {
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(16, 16);
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(16, 16);
+  const normalData = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4;
+    const ripple = Math.sin(x * 0.16 + Math.sin(y * 0.025)) * 0.1;
+    normalData[i] = Math.round(128 + ripple * 120);
+    normalData[i + 1] = Math.round(128 + Math.cos(y * 0.11) * 9);
+    normalData[i + 2] = 246; normalData[i + 3] = 255;
+  }
+  const normalMap = new THREE.DataTexture(normalData, size, size, THREE.RGBAFormat);
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.repeat.set(8, 8); normalMap.needsUpdate = true;
+  const armorCanvas = document.createElement('canvas');
+  armorCanvas.width = armorCanvas.height = size;
+  const aCtx = armorCanvas.getContext('2d');
+  const grad = aCtx.createLinearGradient(0, 0, size, 0);
+  grad.addColorStop(0, '#7f8792'); grad.addColorStop(0.48, '#d2d6db'); grad.addColorStop(1, '#69727f');
+  aCtx.fillStyle = grad; aCtx.fillRect(0, 0, size, size);
+  for (let y = 0; y < size; y += 2) {
+    aCtx.fillStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.08})`;
+    aCtx.fillRect(0, y, size, 1);
+  }
+  const armorMap = new THREE.CanvasTexture(armorCanvas);
+  armorMap.colorSpace = THREE.SRGBColorSpace; armorMap.wrapS = armorMap.wrapT = THREE.RepeatWrapping;
+  armorMap.repeat.set(2, 3);
 
-  return { map, roughnessMap };
+  return { map, roughnessMap, bumpMap, normalMap, armorMap };
 }
 
 export function buildSculptedCitadel(scene, renderer) {
-  scene.fog = new THREE.FogExp2(0x070b19, 0.0042);
+  scene.fog = new THREE.FogExp2(0x070b19, 0.0038);
   const skyDome = createTwilightSkyDome();
   scene.add(skyDome);
 
@@ -92,9 +162,14 @@ export function buildSculptedCitadel(scene, renderer) {
   rimLight.position.set(-38, 24, 38);
   scene.add(rimLight);
 
-  const { map, roughnessMap } = createMarblePBRTextures();
+  const { map, roughnessMap, bumpMap, normalMap, armorMap } = createMarblePBRTextures();
+  heroSurfaceMaps = { bumpMap, normalMap, roughnessMap, armorMap };
   const floorMat = new THREE.MeshPhysicalMaterial({
     map,
+    bumpMap,
+    bumpScale: 0.04,
+    normalMap,
+    normalScale: new THREE.Vector2(0.42, 0.42),
     roughnessMap,
     roughness: 0.14,
     metalness: 0.65,
@@ -129,6 +204,30 @@ export function buildSculptedCitadel(scene, renderer) {
   const colGeo = new THREE.LatheGeometry(colPoints, 32);
   const colMat = new THREE.MeshPhysicalMaterial({ color: 0x1e293b, metalness: 0.82, roughness: 0.18, clearcoat: 0.9 });
   const runeRingMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+  const goldMat = new THREE.MeshPhysicalMaterial({ color: 0xe7b84b, metalness: 0.92, roughness: 0.18, clearcoat: 1 });
+  const islandMat = new THREE.MeshPhysicalMaterial({ color: 0x17233b, metalness: 0.28, roughness: 0.72, clearcoat: 0.45 });
+  const waterMat = new THREE.MeshBasicMaterial({ color: 0x38d9f5, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false });
+  const islands = [];
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
+    const island = new THREE.Group();
+    const radius = 108 + (i % 2) * 12;
+    island.position.set(Math.cos(a) * radius, 31 + (i % 3) * 7, Math.sin(a) * radius);
+    island.rotation.y = -a;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 2.2, 6.5, 9, 3), islandMat);
+    body.position.y = -3.3; body.rotation.y = 0.18; body.castShadow = true; body.receiveShadow = true; island.add(body);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 4.8, 1.1, 12), floorMat);
+    crown.position.y = 0.2; crown.castShadow = true; island.add(crown);
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(1.05, 5.5, 6), new THREE.MeshPhysicalMaterial({ color: 0x4dbde1, emissive: 0x168aa8, emissiveIntensity: 1.6, metalness: 0.68, roughness: 0.16, transmission: 0.12 }));
+    spire.position.set(0, 3.1, 0); spire.castShadow = true; island.add(spire);
+    const falls = [];
+    for (let f = 0; f < 3; f++) {
+      const strand = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.32 + f * 0.06, 12 + (f % 2) * 4, 8, 1, true), waterMat.clone());
+      strand.position.set(-2.2 + f * 2.1, -8.3, 0.25 * (f - 1)); strand.material.opacity = 0.36 + f * 0.08;
+      island.add(strand); falls.push(strand);
+    }
+    scene.add(island); islands.push({ group: island, falls, phase: i * 0.8, baseY: island.position.y });
+  }
 
   const obstacles = [];
   for (let i = 0; i < 12; i++) {
@@ -142,7 +241,7 @@ export function buildSculptedCitadel(scene, renderer) {
     col.receiveShadow = true;
     scene.add(col);
 
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.26, 0.06, 12, 36), runeRingMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.26, 0.06, 12, 48), goldMat);
     ring.rotation.x = Math.PI / 2;
     ring.position.set(cx, 7.2, cz);
     scene.add(ring);
@@ -150,6 +249,10 @@ export function buildSculptedCitadel(scene, renderer) {
     const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 2), new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
     flame.position.set(cx, 15.8, cz);
     scene.add(flame);
+    const brazierLight = new THREE.PointLight(0xffa72c, 2.1, 25, 2);
+    brazierLight.position.set(cx, 15.4, cz); scene.add(brazierLight);
+    flame.userData.brazierLight = brazierLight;
+    flame.userData.phase = i * 0.61;
 
     obstacles.push({ x: cx, z: cz, r: 1.7 });
   }
@@ -208,6 +311,11 @@ export function buildSculptedCitadel(scene, renderer) {
     starBeam,
     starBeamMat,
     weatherPoints,
+    islands,
+    armorMap,
+    bumpMap,
+    normalMap,
+    roughnessMap,
     portalLegionGroup,
     legionPortalMat
   };
@@ -218,6 +326,12 @@ export function buildSculptedHeroRig(heroDef) {
 
   const armorMat = new THREE.MeshPhysicalMaterial({
     color: heroDef.primary,
+    map: heroSurfaceMaps?.armorMap || createBrushedArmorMap(),
+    bumpMap: heroSurfaceMaps?.bumpMap,
+    bumpScale: 0.025,
+    normalMap: heroSurfaceMaps?.normalMap,
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    roughnessMap: heroSurfaceMaps?.roughnessMap,
     metalness: 0.92,
     roughness: 0.14,
     clearcoat: 1.0,
@@ -226,6 +340,10 @@ export function buildSculptedHeroRig(heroDef) {
   const underSuitMat = new THREE.MeshStandardMaterial({ color: 0x0b101d, metalness: 0.75, roughness: 0.3 });
   const trimMat = new THREE.MeshPhysicalMaterial({
     color: heroDef.accent,
+    map: heroSurfaceMaps?.armorMap,
+    roughnessMap: heroSurfaceMaps?.roughnessMap,
+    bumpMap: heroSurfaceMaps?.bumpMap,
+    bumpScale: 0.012,
     metalness: 0.95,
     roughness: 0.1,
     emissive: heroDef.accent,
@@ -298,6 +416,7 @@ export function buildSculptedHeroRig(heroDef) {
 
   // Hero Signature Weapons
   const weaponGroup = new THREE.Group();
+  let bowArc = null;
   weaponGroup.position.set(0, -0.74, 0.2);
   if (heroDef.id === 'IGNIS') {
     const rail = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.038, 10, 24), trimMat);
@@ -320,7 +439,7 @@ export function buildSculptedHeroRig(heroDef) {
     const tonfa = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.04, 10, 22, Math.PI), trimMat);
     weaponGroup.add(tonfa);
   } else if (heroDef.id === 'KESTREL') {
-    const bowArc = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.034, 10, 28, Math.PI * 0.92), trimMat);
+    bowArc = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.034, 10, 28, Math.PI * 0.92), trimMat);
     bowArc.rotation.z = -Math.PI * 0.46;
     leftArmPivot.add(bowArc);
     bowArc.position.set(0, -0.68, 0.24);
@@ -374,8 +493,12 @@ export function buildSculptedHeroRig(heroDef) {
     trimMat,
     leftArmPivot,
     rightArmPivot,
+    weaponGroup,
+    bowArc,
     leftLegPivot,
     rightLegPivot,
     runeHalo
   };
 }
+
+
